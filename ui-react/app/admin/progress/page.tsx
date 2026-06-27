@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   CircleDashed,
@@ -18,11 +18,15 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  getAdminLlmProviders,
   devWxLogin,
   submitAIAgentTaskSSE,
+  type AdminLlmProviderConfig,
   type GlobalConfigItemValue,
+  type UserModelConfig,
 } from "@/lib/api";
 import { getConfigValue } from "@/lib/config";
 import { cn } from "@/lib/utils";
@@ -40,6 +44,7 @@ interface ProgressNode {
 type RunState = 0 | 1 | 2;
 type StepVisualState = "active" | "done" | "pending";
 type ActivityTone = "info" | "running" | "success" | "error";
+type RunSummaryTone = "idle" | "running" | "success" | "empty" | "failed";
 
 interface ActivityLog {
   id: number;
@@ -60,6 +65,38 @@ interface StoredUserInfo {
   nickname?: string;
   avatar?: string;
   timestamp?: number;
+}
+
+interface LlmModelOption {
+  value: string;
+  provider: string;
+  providerName: string;
+  modelName: string;
+  type: string;
+  billingType?: string;
+  label: string;
+  description: string;
+}
+
+interface GatherStats {
+  insert: number;
+  update: number;
+  unchanged: number;
+  actionable: number;
+  total: number;
+}
+
+function getGatherStats(info: unknown): GatherStats {
+  const insert = getArrayLength(info, "insertList");
+  const update = getArrayLength(info, "updateList");
+  const unchanged = getArrayLength(info, "unchangedList");
+  return {
+    insert,
+    update,
+    unchanged,
+    actionable: insert + update,
+    total: insert + update + unchanged,
+  };
 }
 
 const progressNodes: ProgressNode[] = [
@@ -119,6 +156,14 @@ const logToneClass: Record<ActivityTone, string> = {
   error: "bg-rose-400",
 };
 
+const runSummaryClass: Record<RunSummaryTone, string> = {
+  idle: "border-slate-200 bg-slate-50 text-slate-600",
+  running: "border-blue-200 bg-blue-50 text-blue-700",
+  success: "border-emerald-200 bg-emerald-50 text-emerald-700",
+  empty: "border-amber-200 bg-amber-50 text-amber-700",
+  failed: "border-rose-200 bg-rose-50 text-rose-700",
+};
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -167,6 +212,13 @@ function formatFileSize(file: File) {
   return `${(kb / 1024).toFixed(1)} MB`;
 }
 
+function isImageFile(file: File | null) {
+  if (!file) {
+    return false;
+  }
+  return file.type.startsWith("image/") || /\.(png|jpe?g|gif|webp)$/i.test(file.name);
+}
+
 function getStoredUserInfo(): StoredUserInfo | null {
   if (typeof window === "undefined") {
     return null;
@@ -184,11 +236,67 @@ function getStoredUserInfo(): StoredUserInfo | null {
   }
 }
 
+function isJwtExpired(token: string | null) {
+  if (!token) {
+    return true;
+  }
+  try {
+    const payload = token.split(".")[1];
+    if (!payload) {
+      return true;
+    }
+    const normalized = payload.replace(/-/g, "+").replace(/_/g, "/");
+    const decoded = JSON.parse(atob(normalized)) as { exp?: number };
+    return typeof decoded.exp !== "number" || decoded.exp * 1000 <= Date.now();
+  } catch {
+    return true;
+  }
+}
+
 function isLocalhost() {
   if (typeof window === "undefined") {
     return false;
   }
   return ["localhost", "127.0.0.1", "::1"].includes(window.location.hostname);
+}
+
+function getModelTypeLabel(type?: string) {
+  if (type === "TEXT") return "文本";
+  if (type === "VISION") return "视觉";
+  return type || "-";
+}
+
+function getBillingTypeLabel(type?: string) {
+  if (type === "FREE") return "免费";
+  if (type === "PAID") return "付费";
+  return "未标注";
+}
+
+function buildLlmModelOptions(providers?: Record<string, AdminLlmProviderConfig>) {
+  if (!providers) {
+    return [];
+  }
+
+  return Object.entries(providers).flatMap(([provider, config]) => {
+    const providerName = config.displayName?.trim() || provider;
+    return (config.models || [])
+      .filter((model: UserModelConfig) => model.name && (model.type === "TEXT" || model.type === "VISION"))
+      .map((model: UserModelConfig) => {
+        const modelName = model.name.trim();
+        const value = `${provider}#${modelName}`;
+        const modelType = model.type || "TEXT";
+        return {
+          value,
+          provider,
+          providerName,
+          modelName,
+          type: modelType,
+          billingType: model.billingType,
+          label: `${providerName} / ${modelName}`,
+          description: `${provider} · ${getModelTypeLabel(modelType)} · ${getBillingTypeLabel(model.billingType)}`,
+        };
+      });
+  });
 }
 
 export default function ProgressPage() {
@@ -197,10 +305,15 @@ export default function ProgressPage() {
   const [taskTypeOptions, setTaskTypeOptions] = useState<
     GlobalConfigItemValue[]
   >([]);
+  const [agentModelOptions, setAgentModelOptions] = useState<LlmModelOption[]>([]);
+  const [agentModel, setAgentModel] = useState("");
+  const [llmProvidersLoading, setLlmProvidersLoading] = useState(false);
+  const [llmProviderError, setLlmProviderError] = useState<string | null>(null);
   const [inputValue, setInputValue] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [runState, setRunState] = useState<RunState>(0);
   const [stateInfo, setStateInfo] = useState<Record<number, string>>({});
+  const [gatherStats, setGatherStats] = useState<GatherStats | null>(null);
   const [logs, setLogs] = useState<ActivityLog[]>([]);
   const [sseController, setSseController] = useState<AbortController | null>(
     null
@@ -250,7 +363,56 @@ export default function ProgressPage() {
     (completedCount / progressNodes.length) * 100
   );
   const isRunning = runState === 1;
-  const canSubmit = Boolean(inputValue.trim() || selectedFile) && !isRunning;
+  const requiredAgentModelType = isImageFile(selectedFile) ? "VISION" : "TEXT";
+  const availableAgentModelOptions = useMemo(
+    () => agentModelOptions.filter((option) => option.type === requiredAgentModelType),
+    [agentModelOptions, requiredAgentModelType]
+  );
+  const selectedModelOption = availableAgentModelOptions.find((option) => option.value === agentModel);
+  const canSubmit = Boolean(inputValue.trim() || selectedFile) && Boolean(selectedModelOption) && !isRunning && !llmProvidersLoading;
+  const hasRunHistory = runState === 2 || logs.length > 0;
+  const hasErrorLog = logs.some((log) => log.tone === "error");
+  const runSummary: { tone: RunSummaryTone; label: string; description: string } = hasErrorLog
+    ? {
+        tone: "failed",
+        label: "执行失败",
+        description: "Agent 作业异常结束，请查看执行记录中的失败原因后重启。",
+      }
+    : isRunning
+      ? {
+          tone: "running",
+          label: "执行中",
+          description: `正在执行 ${progressNodes[currentStep]?.title || "Agent 作业"}，请等待事件流返回结果。`,
+        }
+        : runState === 2 && completedCount >= progressNodes.length
+        ? {
+            tone: "success",
+            label: "成功完成",
+            description: "作业链已完成清洗和发布，结果已写入正式职位库。",
+          }
+        : runState === 2 && gatherStats && gatherStats.total > 0 && gatherStats.actionable === 0
+          ? {
+              tone: "empty",
+              label: "已命中既有草稿",
+              description: `本次提取 ${gatherStats.total} 条，全部与既有草稿一致，没有新增或更新，所以不进入清洗发布。`,
+            }
+          : runState === 2 && gatherStats && gatherStats.actionable > 0
+            ? {
+                tone: "empty",
+                label: "已生成草稿，未发布",
+                description: `本次新增 ${gatherStats.insert} 条、更新 ${gatherStats.update} 条，自动清洗或发布未完成，可到 Agent草稿审核。`,
+              }
+        : runState === 2
+          ? {
+              tone: "empty",
+              label: "未提取到有效数据",
+              description: "Agent 正常结束，但数据提取没有返回可入库草稿，请检查采集源授权、链接或输入内容。",
+            }
+          : {
+              tone: "idle",
+              label: "待启动",
+              description: "提交职位线索后，Agent 会依次完成分类、提取、清洗和发布。",
+            };
 
   const getStepVisualState = (index: number): StepVisualState => {
     if (stateInfo[index]) {
@@ -277,11 +439,11 @@ export default function ProgressPage() {
     ]);
   };
 
-  const ensureAdminSession = async () => {
+  const ensureAdminSession = async (silent = false) => {
     const token =
       typeof window !== "undefined" ? localStorage.getItem("oc-token") : null;
     const storedUser = getStoredUserInfo();
-    if (token && (userInfo?.role === 3 || storedUser?.role === 3)) {
+    if (token && !isJwtExpired(token) && (userInfo?.role === 3 || storedUser?.role === 3)) {
       return;
     }
 
@@ -300,8 +462,54 @@ export default function ProgressPage() {
     localStorage.setItem("oc-token", login.token);
     localStorage.setItem("oc-user", JSON.stringify(nextUser));
     setUserInfo(nextUser);
-    appendLog("已切换到本地管理员会话", "success");
+    if (!silent) {
+      appendLog("已切换到本地管理员会话", "success");
+    }
   };
+
+  useEffect(() => {
+    let active = true;
+    setLlmProvidersLoading(true);
+    setLlmProviderError(null);
+
+    ensureAdminSession(true)
+      .then(() => getAdminLlmProviders())
+      .then((data) => {
+        if (active) {
+          setAgentModelOptions(buildLlmModelOptions(data.providers));
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setLlmProviderError(error instanceof Error ? error.message : "获取供应商配置失败");
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLlmProvidersLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (agentModelOptions.length === 0) {
+      return;
+    }
+    if (availableAgentModelOptions.length === 0) {
+      if (agentModel) {
+        setAgentModel("");
+      }
+      return;
+    }
+    const selectedExists = availableAgentModelOptions.some((option) => option.value === agentModel);
+    if (!selectedExists) {
+      setAgentModel(availableAgentModelOptions[0].value);
+    }
+  }, [agentModel, agentModelOptions.length, availableAgentModelOptions]);
 
   const parseAgentLog = (message: string): AgentLogMessage => {
     try {
@@ -328,10 +536,8 @@ export default function ProgressPage() {
       return `任务分类为：${matchedOption?.intro || "未映射类型"}`;
     }
     if (step === 2) {
-      return `新增 ${getArrayLength(info, "insertList")} 条，更新 ${getArrayLength(
-        info,
-        "updateList"
-      )} 条`;
+      const stats = getGatherStats(info);
+      return `新增 ${stats.insert} 条，更新 ${stats.update} 条，已存在 ${stats.unchanged} 条`;
     }
     if (step === 3) {
       return `完成清洗 ${getNestedArrayLength(info, "washer", "ids")} 条`;
@@ -393,6 +599,9 @@ export default function ProgressPage() {
       );
 
       if (node) {
+        if (node.step === 2) {
+          setGatherStats(getGatherStats(msg.info));
+        }
         if (stepInfo) {
           setStateInfo((prevStateInfo) => ({
             ...prevStateInfo,
@@ -404,9 +613,9 @@ export default function ProgressPage() {
     }
 
     if (msg.cmd === "over") {
-      appendLog("【任务完成】Agent 流水线已结束", "success");
+      appendLog("【作业结束】Agent 流水线已结束", "success");
       setRunState(2);
-      toast({ title: "成功", description: "任务执行完成" });
+      toast({ title: "已结束", description: "请查看本次作业判定" });
       return;
     }
 
@@ -478,16 +687,6 @@ export default function ProgressPage() {
     }
   };
 
-  const restart = () => {
-    setCurrentStep(0);
-    setRunState(0);
-    setInputValue("");
-    clearSelectedFile();
-    setStateInfo({});
-    setLogs([]);
-    logIdRef.current = 0;
-  };
-
   const setupSSEConnection = async () => {
     if (sseController) {
       sseController.abort();
@@ -499,7 +698,7 @@ export default function ProgressPage() {
 
     try {
       const params = {
-        model: "ZhiPu",
+        model: agentModel,
         type: "0",
         file: selectedFile,
         content: inputValue,
@@ -602,6 +801,7 @@ export default function ProgressPage() {
     try {
       setLogs([]);
       setStateInfo({});
+      setGatherStats(null);
       setCurrentStep(0);
       setRunState(1);
       logIdRef.current = 0;
@@ -656,6 +856,14 @@ export default function ProgressPage() {
               className="h-full rounded-full bg-blue-600 transition-all duration-500"
               style={{ width: `${currentPercent}%` }}
             />
+          </div>
+
+          <div className={cn("mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border px-3 py-2 text-sm", runSummaryClass[runSummary.tone])}>
+            <span className="inline-flex items-center gap-2 font-semibold">
+              <span className="h-2 w-2 rounded-full bg-current" />
+              {runSummary.label}
+            </span>
+            <span className="text-current/80">{runSummary.description}</span>
           </div>
 
           <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-5">
@@ -713,10 +921,36 @@ export default function ProgressPage() {
         <div className="grid items-stretch gap-5 xl:min-h-0 xl:flex-1 xl:gap-3 xl:[--progress-col:calc((100%_-_88px)_/_5)] xl:grid-cols-[calc(var(--progress-col)_+_20px)_var(--progress-col)_var(--progress-col)_var(--progress-col)_calc(var(--progress-col)_+_20px)]">
           <section className="min-h-0 rounded-lg border border-slate-200 bg-white p-6 shadow-sm xl:col-span-2 xl:overflow-y-auto">
             <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-              <div>
-                <h2 className="text-lg font-semibold text-slate-950">
-                  任务投料
-                </h2>
+              <div className="min-w-0 flex-1">
+                <Select
+                  value={agentModel}
+                  onValueChange={setAgentModel}
+                  disabled={isRunning || llmProvidersLoading || availableAgentModelOptions.length === 0}
+                >
+                  <SelectTrigger className="h-10 max-w-[300px] bg-white">
+                    <SelectValue placeholder={llmProvidersLoading ? "加载模型中" : "选择模型"} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {availableAgentModelOptions.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        <div className="flex flex-col">
+                          <span>{option.label}</span>
+                          <span className="text-xs text-slate-500">
+                            {option.description}
+                          </span>
+                        </div>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {llmProviderError && (
+                  <p className="mt-2 text-xs text-rose-600">{llmProviderError}</p>
+                )}
+                {!llmProviderError && !llmProvidersLoading && availableAgentModelOptions.length === 0 && (
+                  <p className="mt-2 text-xs text-amber-600">
+                    {requiredAgentModelType === "VISION" ? "暂无可用视觉模型" : "暂无可用文本模型"}
+                  </p>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-3">
                 {selectedFile && (
@@ -727,18 +961,6 @@ export default function ProgressPage() {
                     已附加 1 个文件
                   </Badge>
                 )}
-                {(runState === 2 || logs.length > 0) && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={restart}
-                    disabled={isRunning}
-                    className="gap-2"
-                  >
-                    <RefreshCcw className="h-4 w-4" />
-                    重新录入
-                  </Button>
-                )}
                 <Button
                   type="button"
                   onClick={handleSubmitTask}
@@ -747,22 +969,24 @@ export default function ProgressPage() {
                 >
                   {isRunning ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : hasRunHistory ? (
+                    <RefreshCcw className="h-4 w-4" />
                   ) : (
                     <Play className="h-4 w-4" />
                   )}
-                  {isRunning ? "执行中" : "启动 Agent"}
+                  {isRunning ? "执行中" : hasRunHistory ? "重启 Agent" : "启动 Agent"}
                 </Button>
               </div>
             </div>
 
-            <div className="mt-6 space-y-5">
+            <div className="mt-5 space-y-5">
               <div>
                 <Textarea
                   rows={5}
                   value={inputValue}
                   onChange={(event) => setInputValue(event.target.value)}
                   disabled={isRunning}
-                  placeholder="支持职位 JD、招聘链接、HTML 文本和表格/图片附件。"
+                  placeholder="任务投料：支持招聘链接、职位 JD、HTML 文本。表格 / 图片可以拖拽到下方附件区域，或通过附件上传。"
                   className="min-h-[150px] resize-none rounded-lg border-slate-200 bg-slate-50/70 px-4 py-3 text-sm leading-6 shadow-inner placeholder:text-slate-400 focus-visible:ring-blue-500"
                 />
               </div>

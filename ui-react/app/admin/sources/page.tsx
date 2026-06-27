@@ -309,7 +309,7 @@ export default function GatherSourcesPage() {
                   </TableRow>
                 ) : (
                   sources.map((source) => {
-                    const tasksHref = `/admin/entry?${buildQuery({ tab: "tasks", sourceId: source.sourceId, runnerType: source.ownerType })}`
+                    const tasksHref = `/admin/sources/tasks?${buildQuery({ sourceId: source.sourceId, runnerType: source.ownerType })}`
                     const draftsHref = `/admin/drafts?${buildQuery({ sourceId: source.sourceId, runnerType: source.ownerType })}`
                     const jobsHref = `/admin/jobs?${buildQuery({ sourceId: source.sourceId, runnerType: source.ownerType })}`
                     return (

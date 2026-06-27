@@ -1,7 +1,8 @@
 "use client"
 
 import Link from "next/link"
-import { useRouter, useSearchParams } from "next/navigation"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import type { MouseEvent as ReactMouseEvent } from "react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   AlertCircle,
@@ -27,6 +28,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { TablePagination } from "@/components/ui/table-pagination"
 import { Textarea } from "@/components/ui/textarea"
 import {
   getAdminLlmProviders,
@@ -97,9 +99,55 @@ interface StoredUserInfo {
   timestamp?: number
 }
 
+interface EntryPageProps {
+  forcedTab?: "entry" | "tasks"
+  forcedRunnerType?: string
+  taskEmptyText?: string
+  showTaskContextClear?: boolean
+}
+
+type TaskColumnKey = "id" | "type" | "model" | "state" | "input" | "result" | "updatedAt" | "action"
+
+interface TaskColumnConfig {
+  key: TaskColumnKey
+  label: string
+  minWidth: number
+  maxWidth: number
+  align?: "left" | "right"
+  sticky?: boolean
+}
+
 const PAGE_SIZE = 10
 const ALL_VALUE = "-1"
 const FILE_TYPE_VALUES = new Set(["4", "5", "6"])
+
+const DEFAULT_TASK_COLUMN_WIDTHS: Record<TaskColumnKey, number> = {
+  id: 112,
+  type: 150,
+  model: 165,
+  state: 118,
+  input: 240,
+  result: 190,
+  updatedAt: 160,
+  action: 124,
+}
+
+const TASK_TABLE_COLUMNS: TaskColumnConfig[] = [
+  { key: "id", label: "ID", minWidth: 96, maxWidth: 180 },
+  { key: "type", label: "类型", minWidth: 124, maxWidth: 220 },
+  { key: "model", label: "模型", minWidth: 132, maxWidth: 240 },
+  { key: "state", label: "状态", minWidth: 104, maxWidth: 170 },
+  { key: "input", label: "输入", minWidth: 220, maxWidth: 520 },
+  { key: "result", label: "草稿结果", minWidth: 160, maxWidth: 280 },
+  { key: "updatedAt", label: "更新时间", minWidth: 140, maxWidth: 220 },
+  { key: "action", label: "操作", minWidth: 110, maxWidth: 170, align: "right", sticky: true },
+]
+
+const STICKY_ACTION_HEAD_CLASS =
+  "border-l border-slate-200 bg-slate-100/95 shadow-[-14px_0_22px_-18px_rgba(15,23,42,0.9)]"
+
+const STICKY_ACTION_CELL_CLASS =
+  "sticky right-0 z-10 border-l border-slate-200 bg-slate-50/95 text-right shadow-[-14px_0_22px_-18px_rgba(15,23,42,0.9)]"
 
 const typeVisuals: Record<string, TypeVisual> = {
   "1": {
@@ -326,13 +374,11 @@ function buildDraftListHref(task: TaskListItem, draftIds: number[]) {
   return `/admin/drafts?${params.toString()}`
 }
 
-function DraftChangeLine({ label, ids, tone }: { label: string; ids: number[]; tone: "insert" | "update" | "same" }) {
-  if (ids.length === 0) {
+function DraftSummaryBadge({ label, count, tone }: { label: string; count: number; tone: "insert" | "update" | "same" }) {
+  if (count === 0) {
     return null
   }
 
-  const visibleIds = ids.slice(0, 5)
-  const hiddenCount = ids.length - visibleIds.length
   const toneClass = tone === "insert"
     ? "border-emerald-200 bg-emerald-50 text-emerald-700"
     : tone === "update"
@@ -340,19 +386,9 @@ function DraftChangeLine({ label, ids, tone }: { label: string; ids: number[]; t
       : "border-slate-200 bg-slate-50 text-slate-600"
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <Badge variant="outline" className={cn("h-6 rounded-md px-2", toneClass)}>
-        {label} {ids.length}
-      </Badge>
-      {visibleIds.map((id) => (
-        <span key={`${label}-${id}`} className="rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-600">
-          #{id}
-        </span>
-      ))}
-      {hiddenCount > 0 && (
-        <span className="text-xs text-content-tertiary">+{hiddenCount}</span>
-      )}
-    </div>
+    <Badge variant="outline" className={cn("h-6 rounded-md px-2", toneClass)}>
+      {label} {count}
+    </Badge>
   )
 }
 
@@ -373,11 +409,11 @@ function TaskResultView({ task }: { task: TaskListItem }) {
   }
 
   return (
-    <div className="min-w-[280px] space-y-2">
-      <div className="space-y-1.5">
-        <DraftChangeLine label="新增草稿" ids={result.insertDraftIds} tone="insert" />
-        <DraftChangeLine label="更新草稿" ids={result.updateDraftIds} tone="update" />
-        <DraftChangeLine label="无变化" ids={result.unchangedDraftIds} tone="same" />
+    <div className="min-w-[160px] space-y-2">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <DraftSummaryBadge label="新增" count={result.insertDraftIds.length} tone="insert" />
+        <DraftSummaryBadge label="更新" count={result.updateDraftIds.length} tone="update" />
+        <DraftSummaryBadge label="无变化" count={result.unchangedDraftIds.length} tone="same" />
         {draftIds.length === 0 && (
           <span className="line-clamp-2 text-sm text-content-secondary" title={result.msg || result.raw}>
             {result.msg && result.msg !== "success" ? result.msg : "未生成草稿"}
@@ -393,6 +429,45 @@ function TaskResultView({ task }: { task: TaskListItem }) {
         </Button>
       )}
     </div>
+  )
+}
+
+function ResizableTaskHead({
+  column,
+  resizeColumn,
+  width,
+  onResizeStart,
+}: {
+  column: TaskColumnConfig
+  resizeColumn?: TaskColumnConfig
+  width: number
+  onResizeStart: (column: TaskColumnConfig, event: ReactMouseEvent<HTMLButtonElement>) => void
+}) {
+  const isRightAligned = column.align === "right"
+
+  return (
+    <TableHead
+      style={{ width, minWidth: width, maxWidth: width }}
+      className={cn(
+        "relative select-none bg-slate-50 text-content-secondary",
+        resizeColumn && "pl-6",
+        isRightAligned && "text-right",
+        column.sticky && cn("sticky right-0 z-20", STICKY_ACTION_HEAD_CLASS)
+      )}
+    >
+      <span className="block truncate">{column.label}</span>
+      {resizeColumn && (
+        <button
+          type="button"
+          aria-label={`调整${resizeColumn.label}列宽`}
+          title="拖动调整左侧列宽"
+          className="absolute left-0 top-0 z-30 flex h-full w-3 cursor-col-resize touch-none items-center justify-center bg-transparent outline-none transition hover:bg-blue-100/70 focus-visible:bg-blue-100 focus-visible:ring-2 focus-visible:ring-blue-500"
+          onMouseDown={(event) => onResizeStart(resizeColumn, event)}
+        >
+          <span className="h-5 w-px rounded-full bg-slate-300/70 opacity-70" />
+        </button>
+      )}
+    </TableHead>
   )
 }
 
@@ -433,13 +508,19 @@ function isLocalhost() {
   return ["localhost", "127.0.0.1", "::1"].includes(window.location.hostname)
 }
 
-export default function EntryPage() {
+function EntryContent({
+  forcedTab,
+  forcedRunnerType,
+  taskEmptyText = "暂无采集任务",
+  showTaskContextClear = true,
+}: EntryPageProps = {}) {
   // AIDEV-NOTE: AI-GENERATED admin entry polish
   const router = useRouter()
   const searchParams = useSearchParams()
-  const requestedTab = searchParams.get("tab") === "tasks" ? "tasks" : "entry"
+  const requestedTab = forcedTab ?? (searchParams.get("tab") === "tasks" ? "tasks" : "entry")
   const requestedSourceId = searchParams.get("sourceId") ?? ""
-  const requestedRunnerType = searchParams.get("runnerType") ?? ""
+  const requestedRunnerType = forcedRunnerType ?? searchParams.get("runnerType") ?? ""
+  const taskRunnerType = requestedTab === "tasks" ? requestedRunnerType || "admin" : requestedRunnerType
   const [aiType, setAiType] = useState("")
   const [aiModel, setAiModel] = useState("")
   const [aiInput, setAiInput] = useState("")
@@ -456,13 +537,14 @@ export default function EntryPage() {
     type: ALL_VALUE,
     state: ALL_VALUE,
     sourceId: requestedSourceId,
-    runnerType: requestedRunnerType,
+    runnerType: taskRunnerType,
   })
   const [taskList, setTaskList] = useState<TaskListItem[]>([])
   const [taskTotal, setTaskTotal] = useState(0)
   const [taskLoading, setTaskLoading] = useState(false)
   const [taskError, setTaskError] = useState<string | null>(null)
   const [reRunLoadingId, setReRunLoadingId] = useState<number | null>(null)
+  const [taskColumnWidths, setTaskColumnWidths] = useState<Record<TaskColumnKey, number>>(DEFAULT_TASK_COLUMN_WIDTHS)
   const [companyTypeOptions, setCompanyTypeOptions] = useState<GlobalConfigItemValue[]>([])
   const [recruitmentTypeOptions, setRecruitmentTypeOptions] = useState<GlobalConfigItemValue[]>([])
   const [recruitmentTargetOptions, setRecruitmentTargetOptions] = useState<GlobalConfigItemValue[]>([])
@@ -480,7 +562,10 @@ export default function EntryPage() {
   const availableAiModelOptions = useMemo(() => filterModelOptionsForTask(aiModelOptions, aiType), [aiModelOptions, aiType])
   const selectedModelOption = aiModelOptions.find((option) => option.value === aiModel)
   const SelectedTypeIcon = selectedTypeVisual.icon
-  const totalPages = Math.max(1, Math.ceil(taskTotal / taskQuery.size))
+  const taskTableWidth = useMemo(
+    () => TASK_TABLE_COLUMNS.reduce((total, column) => total + taskColumnWidths[column.key], 0),
+    [taskColumnWidths]
+  )
   const canSubmit =
     Boolean(aiType && aiModel) &&
     (isFileType ? Boolean(selectedFile) : aiInput.trim().length > 0) &&
@@ -491,9 +576,9 @@ export default function EntryPage() {
       ...current,
       page: 1,
       sourceId: requestedSourceId,
-      runnerType: requestedRunnerType,
+      runnerType: taskRunnerType,
     }))
-  }, [requestedRunnerType, requestedSourceId, requestedTab])
+  }, [requestedSourceId, requestedTab, taskRunnerType])
 
   const ensureAdminSession = useCallback(async () => {
     if (typeof window === "undefined") {
@@ -661,9 +746,42 @@ export default function EntryPage() {
       type: ALL_VALUE,
       state: ALL_VALUE,
       sourceId: requestedSourceId,
-      runnerType: requestedRunnerType,
+      runnerType: taskRunnerType,
     })
   }
+
+  const handleTaskColumnResizeStart = useCallback((column: TaskColumnConfig, event: ReactMouseEvent<HTMLButtonElement>) => {
+    event.preventDefault()
+    event.stopPropagation()
+
+    const startX = event.clientX
+    const startWidth = taskColumnWidths[column.key]
+    const previousCursor = document.body.style.cursor
+    const previousUserSelect = document.body.style.userSelect
+
+    const handleMove = (moveEvent: MouseEvent) => {
+      const nextWidth = Math.min(
+        column.maxWidth,
+        Math.max(column.minWidth, Math.round(startWidth + moveEvent.clientX - startX))
+      )
+      setTaskColumnWidths((current) => ({
+        ...current,
+        [column.key]: nextWidth,
+      }))
+    }
+
+    const handleUp = () => {
+      document.body.style.cursor = previousCursor
+      document.body.style.userSelect = previousUserSelect
+      document.removeEventListener("mousemove", handleMove)
+      document.removeEventListener("mouseup", handleUp)
+    }
+
+    document.body.style.cursor = "col-resize"
+    document.body.style.userSelect = "none"
+    document.addEventListener("mousemove", handleMove)
+    document.addEventListener("mouseup", handleUp)
+  }, [taskColumnWidths])
 
   const handleFileChange = (file?: File | null) => {
     if (!file) return
@@ -978,19 +1096,65 @@ export default function EntryPage() {
         ) : (
             <section className="rounded-lg border border-surface-border bg-white shadow-sm">
               <div className="border-b border-surface-border px-5 py-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h2 className="text-base font-semibold text-content-primary">采集任务队列</h2>
-                    <p className="mt-1 text-sm text-content-tertiary">共 {taskTotal} 条任务，当前第 {taskQuery.page} / {totalPages} 页</p>
+                <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-content-muted" />
+                      <Input
+                        placeholder="任务 ID"
+                        className="h-10 w-36 bg-white pl-9"
+                        value={taskQuery.taskId}
+                        onChange={(event) => setTaskQuery((current) => ({ ...current, taskId: event.target.value, page: 1 }))}
+                      />
+                    </div>
+                    <Select value={taskQuery.model} onValueChange={(value) => setTaskQuery((current) => ({ ...current, model: value, page: 1 }))}>
+                      <SelectTrigger className="h-10 w-44 bg-white">
+                        <SelectValue placeholder="全部模型" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={ALL_VALUE}>全部模型</SelectItem>
+                        {aiModelOptions.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Select value={taskQuery.type} onValueChange={(value) => setTaskQuery((current) => ({ ...current, type: value, page: 1 }))}>
+                      <SelectTrigger className="h-10 w-36 bg-white">
+                        <SelectValue placeholder="全部类型" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={ALL_VALUE}>全部类型</SelectItem>
+                        {taskTypeOptions.map((option) => (
+                          <SelectItem key={String(option.value)} value={String(option.value)}>
+                            <GatherTypeOption option={option} />
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Select value={taskQuery.state} onValueChange={(value) => setTaskQuery((current) => ({ ...current, state: value, page: 1 }))}>
+                      <SelectTrigger className="h-10 w-36 bg-white">
+                        <SelectValue placeholder="全部状态" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={ALL_VALUE}>全部状态</SelectItem>
+                        {taskStateOptions.map((option) => (
+                          <SelectItem key={String(option.value)} value={String(option.value)}>
+                            {option.intro}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex shrink-0 items-center gap-2">
                     <Button variant="outline" className="h-10 gap-2" onClick={resetTaskFilters}>
                       <X className="h-4 w-4" />
                       重置
                     </Button>
                     <Button variant="outline" className="h-10 gap-2" onClick={refreshTasks} disabled={taskLoading}>
-                      {taskLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCcw className="h-4 w-4" />}
-                      刷新
+                      {taskLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+                      查询
                     </Button>
                   </div>
                 </div>
@@ -1002,74 +1166,32 @@ export default function EntryPage() {
                     {taskQuery.sourceId && <span className="font-medium">来源 #{taskQuery.sourceId}</span>}
                     {taskQuery.runnerType === "agent" && <span className="font-medium">Agent 自动作业</span>}
                     {taskQuery.runnerType === "admin" && <span className="font-medium">Admin 半自动采集</span>}
-                    <Link href="/admin/entry?tab=tasks" className="ml-auto text-blue-700 underline-offset-4 hover:underline">
-                      清除上下文
-                    </Link>
+                    {showTaskContextClear && (
+                      <Link href="/admin/entry?tab=tasks" className="ml-auto text-blue-700 underline-offset-4 hover:underline">
+                        清除上下文
+                      </Link>
+                    )}
                   </div>
                 )}
-                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-surface-border bg-slate-50 p-3">
-                  <div className="relative">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-content-muted" />
-                    <Input
-                      placeholder="任务 ID"
-                      className="h-10 w-36 bg-white pl-9"
-                      value={taskQuery.taskId}
-                      onChange={(event) => setTaskQuery((current) => ({ ...current, taskId: event.target.value, page: 1 }))}
-                    />
-                  </div>
-                  <Select value={taskQuery.model} onValueChange={(value) => setTaskQuery((current) => ({ ...current, model: value, page: 1 }))}>
-                    <SelectTrigger className="h-10 w-48 bg-white">
-                      <SelectValue placeholder="全部模型" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={ALL_VALUE}>全部模型</SelectItem>
-                      {aiModelOptions.map((option) => (
-                        <SelectItem key={option.value} value={option.value}>
-                          {option.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Select value={taskQuery.type} onValueChange={(value) => setTaskQuery((current) => ({ ...current, type: value, page: 1 }))}>
-                    <SelectTrigger className="h-10 w-36 bg-white">
-                      <SelectValue placeholder="全部类型" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={ALL_VALUE}>全部类型</SelectItem>
-                      {taskTypeOptions.map((option) => (
-                        <SelectItem key={String(option.value)} value={String(option.value)}>
-                          <GatherTypeOption option={option} />
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Select value={taskQuery.state} onValueChange={(value) => setTaskQuery((current) => ({ ...current, state: value, page: 1 }))}>
-                    <SelectTrigger className="h-10 w-36 bg-white">
-                      <SelectValue placeholder="全部状态" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={ALL_VALUE}>全部状态</SelectItem>
-                      {taskStateOptions.map((option) => (
-                        <SelectItem key={String(option.value)} value={String(option.value)}>
-                          {option.intro}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
 
-                <div className="overflow-hidden rounded-lg border border-surface-border">
-                  <Table>
+                <div className="overflow-x-auto rounded-lg border border-surface-border">
+                  <Table className="table-fixed" style={{ width: "100%", minWidth: taskTableWidth }}>
+                    <colgroup>
+                      {TASK_TABLE_COLUMNS.map((column) => (
+                        <col key={column.key} style={{ width: taskColumnWidths[column.key] }} />
+                      ))}
+                    </colgroup>
                     <TableHeader className="bg-slate-50">
                       <TableRow className="hover:bg-slate-50">
-                        <TableHead className="w-24 text-content-secondary">ID</TableHead>
-                        <TableHead className="w-32 text-content-secondary">类型</TableHead>
-                        <TableHead className="w-32 text-content-secondary">模型</TableHead>
-                        <TableHead className="w-32 text-content-secondary">状态</TableHead>
-                        <TableHead className="min-w-[320px] text-content-secondary">输入</TableHead>
-                        <TableHead className="min-w-[280px] text-content-secondary">草稿结果</TableHead>
-                        <TableHead className="w-44 text-content-secondary">更新时间</TableHead>
-                        <TableHead className="w-24 text-right text-content-secondary">操作</TableHead>
+                        {TASK_TABLE_COLUMNS.map((column, index) => (
+                          <ResizableTaskHead
+                            key={column.key}
+                            column={column}
+                            resizeColumn={index > 0 && !column.sticky ? TASK_TABLE_COLUMNS[index - 1] : undefined}
+                            width={taskColumnWidths[column.key]}
+                            onResizeStart={handleTaskColumnResizeStart}
+                          />
+                        ))}
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -1091,7 +1213,7 @@ export default function EntryPage() {
                       ) : taskList.length === 0 ? (
                         <TableRow>
                           <TableCell colSpan={8} className="h-32 text-center text-content-tertiary">
-                            暂无采集任务
+                            {taskEmptyText}
                           </TableCell>
                         </TableRow>
                       ) : (
@@ -1103,33 +1225,39 @@ export default function EntryPage() {
                           return (
                             <TableRow key={task.taskId} className="bg-white">
                               <TableCell className="font-medium text-content-primary">
-                                <div className="space-y-1">
-                                  <div>#{task.taskId}</div>
-                                  {task.sourceId && (
-                                    <Link href={`/admin/sources?sourceId=${task.sourceId}`} className="block text-xs text-blue-600 hover:underline">
-                                      来源 #{task.sourceId}
-                                    </Link>
-                                  )}
+                                <div>
+                                  <div className="leading-6">#{task.taskId}</div>
+                                  <div className="mt-1 flex items-center gap-1 whitespace-nowrap text-xs">
+                                    {task.sourceId && (
+                                      <Link href={`/admin/sources?sourceId=${task.sourceId}`} className="text-blue-600 hover:underline">
+                                        来源 #{task.sourceId}
+                                      </Link>
+                                    )}
+                                  </div>
+                                </div>
+                              </TableCell>
+                              <TableCell>
+                                <div className="space-y-1.5">
+                                  <Badge variant="outline" className={cn("gap-1.5", visual.className)}>
+                                    <TypeIcon className="h-3.5 w-3.5" />
+                                    {getOptionLabel(taskTypeOptions, task.type)}
+                                  </Badge>
                                   {task.runnerType && (
-                                    <span className="inline-flex rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
+                                    <span className="inline-flex rounded bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-600">
                                       {task.runnerType === "agent" ? "Agent" : "Admin"}
                                     </span>
                                   )}
                                 </div>
                               </TableCell>
-                              <TableCell>
-                                <Badge variant="outline" className={cn("gap-1.5", visual.className)}>
-                                  <TypeIcon className="h-3.5 w-3.5" />
-                                  {getOptionLabel(taskTypeOptions, task.type)}
-                                </Badge>
+                              <TableCell className="text-content-secondary">
+                                <span className="line-clamp-2 break-words">{getModelOptionLabel(aiModelOptions, task.model)}</span>
                               </TableCell>
-                              <TableCell className="text-content-secondary">{getModelOptionLabel(aiModelOptions, task.model)}</TableCell>
                               <TableCell>
                                 <Badge variant="outline" className={cn("border-slate-200 bg-white", stateClass[task.state])}>
                                   {getOptionLabel(taskStateOptions, task.state)}
                                 </Badge>
                               </TableCell>
-                              <TableCell className="max-w-[420px]">
+                              <TableCell>
                                 {task.type === 6 && task.content ? (
                                   <button
                                     type="button"
@@ -1150,13 +1278,13 @@ export default function EntryPage() {
                                     {task.content}
                                   </a>
                                 ) : (
-                                  <div className="flex items-start gap-2 text-sm text-content-secondary">
-                                    <span className="line-clamp-3 whitespace-pre-wrap break-all">{displayText || "-"}</span>
+                                  <div className="min-w-0 text-sm text-content-secondary">
+                                    <span className="whitespace-pre-wrap break-all">{displayText || "-"}</span>
                                     {fullText && (
                                       <Button
                                         size="icon"
                                         variant="ghost"
-                                        className="h-8 w-8 shrink-0 text-content-tertiary hover:text-content-primary"
+                                        className="ml-1 inline-flex h-5 w-5 align-[-3px] text-content-tertiary hover:text-content-primary"
                                         title="复制到剪贴板"
                                         onClick={async () => {
                                           try {
@@ -1173,11 +1301,11 @@ export default function EntryPage() {
                                   </div>
                                 )}
                               </TableCell>
-                              <TableCell className="max-w-[320px] text-sm text-content-secondary">
+                              <TableCell className="text-sm text-content-secondary">
                                 <TaskResultView task={task} />
                               </TableCell>
                               <TableCell className="text-sm text-content-tertiary">{formatDateTimeStr(task.updateTime)}</TableCell>
-                              <TableCell className="text-right">
+                              <TableCell className={STICKY_ACTION_CELL_CLASS}>
                                 <Button
                                   size="sm"
                                   variant="outline"
@@ -1201,32 +1329,16 @@ export default function EntryPage() {
                   </Table>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-sm text-content-tertiary">
-                    每页 {taskQuery.size} 条，当前显示 {taskList.length} 条
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={taskQuery.page === 1 || taskLoading}
-                      onClick={() => setTaskQuery((current) => ({ ...current, page: current.page - 1 }))}
-                    >
-                      上一页
-                    </Button>
-                    <span className="min-w-16 text-center text-sm text-content-secondary">
-                      {taskQuery.page} / {totalPages}
-                    </span>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={taskQuery.page >= totalPages || taskLoading}
-                      onClick={() => setTaskQuery((current) => ({ ...current, page: current.page + 1 }))}
-                    >
-                      下一页
-                    </Button>
-                  </div>
-                </div>
+                <TablePagination
+                  page={taskQuery.page}
+                  pageSize={taskQuery.size}
+                  total={taskTotal}
+                  currentCount={taskList.length}
+                  loading={taskLoading}
+                  totalLabel="条任务"
+                  onPageChange={(page) => setTaskQuery((current) => ({ ...current, page }))}
+                  onPageSizeChange={(size) => setTaskQuery((current) => ({ ...current, size, page: 1 }))}
+                />
               </div>
             </section>
         )}
@@ -1246,5 +1358,19 @@ export default function EntryPage() {
         </div>
       )}
     </div>
+  )
+}
+
+export default function EntryPage() {
+  const pathname = usePathname()
+  const isAgentTasksRoute = pathname === "/admin/progress/tasks"
+
+  return (
+    <EntryContent
+      forcedTab={isAgentTasksRoute ? "tasks" : undefined}
+      forcedRunnerType={isAgentTasksRoute ? "agent" : undefined}
+      taskEmptyText={isAgentTasksRoute ? "暂无Agent任务" : undefined}
+      showTaskContextClear={isAgentTasksRoute ? false : undefined}
+    />
   )
 }

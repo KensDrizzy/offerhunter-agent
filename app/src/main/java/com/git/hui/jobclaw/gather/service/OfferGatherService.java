@@ -122,7 +122,11 @@ public class OfferGatherService {
                     return;
                 }
 
-                gatherInfo(bo);
+                try {
+                    gatherInfo(bo);
+                } catch (Exception e) {
+                    log.warn("采集任务执行失败，继续调度下一条任务: taskId={}, message={}", bo.taskId(), errorMessage(e));
+                }
             }
         } finally {
             SCHEDULE_LOCK.set(false);
@@ -158,10 +162,20 @@ public class OfferGatherService {
         } catch (Exception e) {
             log.error("gather task error: {}", bo, e);
             // 任务执行失败，同样需要保存结果
-            String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            String message = errorMessage(e);
             gatherTaskService.saveTaskResult(bo.taskId(), new GatherTaskResultBo(message, List.of(), List.of(), List.of(), List.of(), List.of(message)));
-            return new GatherVo();
+            if (e instanceof BizException bizException) {
+                throw bizException;
+            }
+            throw new BizException(StatusEnum.UNEXPECT_ERROR, message);
         }
+    }
+
+    private String errorMessage(Exception e) {
+        if (e instanceof BizException bizException && !StringUtils.isBlank(bizException.getMsg())) {
+            return bizException.getMsg();
+        }
+        return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
     }
 
     public GatherVo gatherInfo(GatherReq req, GatherFileBo file) throws IOException {
@@ -310,18 +324,16 @@ public class OfferGatherService {
 
     private List<GatherOcDraftBo> gatherFromGfJianli(String sourceUrl) {
         String token = queryParam(sourceUrl, "token");
-        if (StringUtils.isBlank(token)) {
-            throw new BizException(StatusEnum.ILLEGAL_ARGUMENTS_MIXED, "GF简历链接缺少token参数");
-        }
-
-        String response = HttpRequest.get(GF_JIANLI_API)
-                .header("token", token)
+        HttpRequest request = HttpRequest.get(GF_JIANLI_API)
                 .header("User-Agent", "Mozilla/5.0 JobClaw")
                 .form("page", "1")
                 .form("limit", String.valueOf(GF_JIANLI_IMPORT_LIMIT))
-                .timeout(15_000)
-                .execute()
-                .body();
+                .timeout(15_000);
+        if (!StringUtils.isBlank(token)) {
+            request.header("token", token);
+        }
+
+        String response = request.execute().body();
         if (StringUtils.isBlank(response)) {
             throw new BizException(StatusEnum.UNEXPECT_ERROR, "GF简历接口无响应");
         }
@@ -343,7 +355,7 @@ public class OfferGatherService {
                 list.add(bo);
             }
         }
-        log.info("GF简历链接解析完成: url={}, cnt={}", sourceUrl, list.size());
+        log.info("GF简历链接解析完成: url={}, credential={}, cnt={}", maskSensitiveUrl(sourceUrl), StringUtils.isBlank(token) ? "public" : "token", list.size());
         return list;
     }
 
@@ -360,6 +372,13 @@ public class OfferGatherService {
             }
         }
         return "";
+    }
+
+    private String maskSensitiveUrl(String url) {
+        if (StringUtils.isBlank(url)) {
+            return "";
+        }
+        return url.replaceAll("(?i)(token=)[^&\\s]+", "$1***");
     }
 
     private String decode(String value) {

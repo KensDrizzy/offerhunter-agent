@@ -5,6 +5,7 @@ import com.git.hui.jobclaw.agents.impl.DraftWasherAgent;
 import com.git.hui.jobclaw.agents.impl.TaskClassifyAgent;
 import com.git.hui.jobclaw.agents.impl.TaskGatherAgent;
 import com.git.hui.jobclaw.core.apis.context.ReqInfoContext;
+import com.git.hui.jobclaw.core.bizexception.BizException;
 import com.git.hui.jobclaw.gather.dao.entity.GatherTaskEntity;
 import com.git.hui.jobclaw.web.model.res.GatherVo;
 import lombok.extern.slf4j.Slf4j;
@@ -102,11 +103,26 @@ public class AgentExecutor {
     }
 
     private String terminalMessage(Exception e) {
+        BizException bizException = findBizException(e);
+        if (bizException != null && bizException.getMsg() != null && !bizException.getMsg().isBlank()) {
+            return bizException.getMsg();
+        }
         String message = e.getMessage();
         if (message == null || message.isBlank()) {
             return e.getClass().getSimpleName();
         }
         return message;
+    }
+
+    private BizException findBizException(Throwable throwable) {
+        Throwable current = throwable;
+        while (current != null) {
+            if (current instanceof BizException bizException) {
+                return bizException;
+            }
+            current = current.getCause();
+        }
+        return null;
     }
 
     public class GraphBuilder {

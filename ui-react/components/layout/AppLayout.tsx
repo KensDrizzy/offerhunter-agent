@@ -27,30 +27,37 @@ import { getWxSseUrl, postWxCallback, GlobalConfigItemValue, getUserDetail, devW
 import { useSSE } from "@/hooks/useSSE";
 
 const adminDomains = [
-  { label: "采集工作台", href: "/admin/entry", paths: ["/admin/entry", "/admin/drafts", "/admin/jobs"] },
   { label: "Agent作业台", href: "/admin/progress", paths: ["/admin/progress"] },
+  { label: "采集工作台", href: "/admin/entry", paths: ["/admin/entry", "/admin/drafts", "/admin/jobs"] },
   { label: "采集源管理", href: "/admin/sources", paths: ["/admin/sources"] },
   { label: "平台配置", href: "/admin/llm-providers", paths: ["/admin/llm-providers", "/admin/llm-monitor", "/admin/dict", "/admin/users", "/admin/coupon", "/admin/user-config"] },
 ];
 
 function AdminDomainNav({ pathname }: { pathname: string | null }) {
   const searchParams = useSearchParams();
+  const agentScoped =
+    searchParams.get("runnerType") === "agent" ||
+    pathname === "/admin/progress" ||
+    Boolean(pathname?.startsWith("/admin/progress/"));
   const sourceScoped =
+    !agentScoped &&
     Boolean(searchParams.get("sourceId") || searchParams.get("sourceTaskId")) &&
     ["/admin/entry", "/admin/drafts", "/admin/jobs"].some((path) => pathname === path || pathname?.startsWith(`${path}/`));
 
-  return <AdminDomainNavContent pathname={pathname} sourceScoped={sourceScoped} />;
+  return <AdminDomainNavContent pathname={pathname} agentScoped={agentScoped} sourceScoped={sourceScoped} />;
 }
 
 function AdminDomainNavFallback({ pathname }: { pathname: string | null }) {
-  return <AdminDomainNavContent pathname={pathname} sourceScoped={false} />;
+  return <AdminDomainNavContent pathname={pathname} agentScoped={false} sourceScoped={false} />;
 }
 
-function AdminDomainNavContent({ pathname, sourceScoped }: { pathname: string | null; sourceScoped: boolean }) {
+function AdminDomainNavContent({ pathname, agentScoped, sourceScoped }: { pathname: string | null; agentScoped: boolean; sourceScoped: boolean }) {
   return (
     <nav className="flex items-center gap-1 rounded-lg bg-slate-50 p-1">
       {adminDomains.map((domain) => {
-        const active = sourceScoped
+        const active = agentScoped
+          ? domain.href === "/admin/progress"
+          : sourceScoped
           ? domain.href === "/admin/sources"
           : domain.paths.some((path) => pathname === path || pathname?.startsWith(`${path}/`));
         return (

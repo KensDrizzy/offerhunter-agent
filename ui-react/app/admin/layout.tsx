@@ -51,9 +51,9 @@ const agentMenu: AdminMenuItem[] = [
     { label: "作业链", path: "/admin/progress", icon: Bot },
     {
         label: "Agent任务",
-        path: "/admin/entry?tab=tasks&runnerType=agent",
+        path: "/admin/progress/tasks",
         icon: ListChecks,
-        match: (pathname, searchParams) => pathname === "/admin/entry" && searchParams.get("runnerType") === "agent",
+        match: (pathname) => pathname === "/admin/progress/tasks",
     },
     {
         label: "Agent草稿",
@@ -73,9 +73,9 @@ const sourceMenu: AdminMenuItem[] = [
     { label: "来源列表", path: "/admin/sources", icon: Database },
     {
         label: "来源任务",
-        path: "/admin/entry?tab=tasks",
+        path: "/admin/sources/tasks",
         icon: ClipboardList,
-        match: (pathname, searchParams) => pathname === "/admin/entry" && searchParams.get("sourceId") !== null,
+        match: (pathname) => pathname === "/admin/sources/tasks",
     },
 ]
 
@@ -88,10 +88,10 @@ const configMenu: AdminMenuItem[] = [
 ]
 
 function getMenu(pathname: string, searchParams: SearchParamsLike) {
-    if (pathname === "/admin/progress" || searchParams.get("runnerType") === "agent") {
+    if (pathname === "/admin/progress" || pathname.startsWith("/admin/progress/") || searchParams.get("runnerType") === "agent") {
         return agentMenu
     }
-    if (pathname === "/admin/sources" || searchParams.get("sourceId")) {
+    if (pathname === "/admin/sources" || pathname.startsWith("/admin/sources/") || searchParams.get("sourceId")) {
         return sourceMenu
     }
     if (pathname === "/admin/llm-providers" || pathname === "/admin/llm-monitor" || pathname === "/admin/dict" || pathname === "/admin/users" || pathname === "/admin/coupon" || pathname === "/admin/user-config") {
