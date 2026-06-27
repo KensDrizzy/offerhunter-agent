@@ -13,6 +13,7 @@ import com.git.hui.jobclaw.core.bizexception.StatusEnum;
 import com.git.hui.jobclaw.configs.service.CommonDictService;
 import com.git.hui.jobclaw.constants.gather.GatherTargetTypeEnum;
 import com.git.hui.jobclaw.gather.model.GatherFileBo;
+import com.git.hui.jobclaw.gather.model.GatherDraftContext;
 import com.git.hui.jobclaw.gather.model.GatherOcDraftBo;
 import com.git.hui.jobclaw.gather.model.GatherTaskProcessBo;
 import com.git.hui.jobclaw.gather.model.GatherTaskResultBo;
@@ -143,25 +144,31 @@ public class OfferGatherService {
                 // 文件，需要先下来
                 file = gatherTaskService.loadTmpFile(bo.content());
             }
-            GatherVo vo = gatherInfo(req, file);
+            GatherVo vo = gatherInfo(req, file, new GatherDraftContext(bo.sourceId(), bo.taskId(), bo.runnerType()));
 
             // 保存任务执行结果
             GatherTaskResultBo res = new GatherTaskResultBo(
                     GatherTaskResultBo.SUCCESS
-                    , vo.getInsertList().stream().map(OcDraftEntity::getId).collect(Collectors.toList())
-                    , vo.getUpdateList().stream().map(OcDraftEntity::getId).collect(Collectors.toList())
+                    , safeDraftList(vo.getInsertList()).stream().map(OcDraftEntity::getId).collect(Collectors.toList())
+                    , safeDraftList(vo.getUpdateList()).stream().map(OcDraftEntity::getId).collect(Collectors.toList())
+                    , safeDraftList(vo.getUnchangedList()).stream().map(OcDraftEntity::getId).collect(Collectors.toList())
             );
             gatherTaskService.saveTaskResult(bo.taskId(), res);
             return vo;
         } catch (Exception e) {
             log.error("gather task error: {}", bo, e);
             // 任务执行失败，同样需要保存结果
-            gatherTaskService.saveTaskResult(bo.taskId(), new GatherTaskResultBo(e.getMessage(), List.of(), List.of()));
+            String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            gatherTaskService.saveTaskResult(bo.taskId(), new GatherTaskResultBo(message, List.of(), List.of(), List.of(), List.of(), List.of(message)));
             return new GatherVo();
         }
     }
 
     public GatherVo gatherInfo(GatherReq req, GatherFileBo file) throws IOException {
+        return gatherInfo(req, file, GatherDraftContext.empty());
+    }
+
+    public GatherVo gatherInfo(GatherReq req, GatherFileBo file, GatherDraftContext context) throws IOException {
         GatherTargetTypeEnum targetTypeEnum = IntBaseEnum.getEnumByCode(GatherTargetTypeEnum.class, req.type());
         Assert.notNull(targetTypeEnum, "不支持的gather类型");
         String model = req.model();
@@ -173,11 +180,11 @@ public class OfferGatherService {
             default -> null;
         };
         if (func == null) {
-            return gatherFileInfo(req, file);
+            return gatherFileInfo(req, file, context);
         }
         List<GatherOcDraftBo> list = func.apply(req);
         log.info("大模型提取后业务对象是：{}", JsonUtil.toStr(list));
-        GatherVo res = gatherService.saveDraftDataList(DraftConvert.convert(list));
+        GatherVo res = gatherService.saveDraftDataList(DraftConvert.convert(list), context);
         return res;
     }
 
@@ -190,6 +197,10 @@ public class OfferGatherService {
      * @throws IOException
      */
     public GatherVo gatherFileInfo(GatherReq req, GatherFileBo file) throws IOException {
+        return gatherFileInfo(req, file, GatherDraftContext.empty());
+    }
+
+    public GatherVo gatherFileInfo(GatherReq req, GatherFileBo file, GatherDraftContext context) throws IOException {
         Pair<String, List<String>> pair;
         if (req.type().equals(GatherTargetTypeEnum.CSV_FILE.getValue())) {
             pair = parseContentsFromCsv(file);
@@ -204,6 +215,7 @@ public class OfferGatherService {
 
         List<OcDraftEntity> insert = new ArrayList<>();
         List<OcDraftEntity> update = new ArrayList<>();
+        List<OcDraftEntity> unchanged = new ArrayList<>();
         StringBuilder builder;
         int index = 0;
         while (index < pair.getSecond().size()) {
@@ -217,15 +229,20 @@ public class OfferGatherService {
                 // 文本解析
                 List<GatherOcDraftBo> list = gatherAiAgent.gatherByText(model, builder.toString());
                 log.info("大模型提取后业务对象是：{}", JsonUtil.toStr(list));
-                GatherVo tmp = gatherService.saveDraftDataList(DraftConvert.convert(list));
-                insert.addAll(tmp.getInsertList());
-                update.addAll(tmp.getUpdateList());
+                GatherVo tmp = gatherService.saveDraftDataList(DraftConvert.convert(list), context);
+                insert.addAll(safeDraftList(tmp.getInsertList()));
+                update.addAll(safeDraftList(tmp.getUpdateList()));
+                unchanged.addAll(safeDraftList(tmp.getUnchangedList()));
             } catch (Exception e) {
                 log.error("解析失败，请检查大模型是否正常", e);
             }
         }
 
-        return new GatherVo().setInsertList(insert).setUpdateList(update);
+        return new GatherVo().setInsertList(insert).setUpdateList(update).setUnchangedList(unchanged);
+    }
+
+    private List<OcDraftEntity> safeDraftList(List<OcDraftEntity> list) {
+        return list == null ? List.of() : list;
     }
 
 

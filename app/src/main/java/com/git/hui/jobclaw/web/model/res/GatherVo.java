@@ -15,4 +15,5 @@ import java.util.List;
 public class GatherVo {
     private List<OcDraftEntity> insertList;
     private List<OcDraftEntity> updateList;
+    private List<OcDraftEntity> unchangedList;
 }

@@ -7,5 +7,9 @@ import org.springframework.web.multipart.MultipartFile;
  * @author YiHui
  * @date 2025/7/18
  */
-public record GatherTaskSaveBo(GatherTargetTypeEnum type, String model, String content, MultipartFile file) {
+public record GatherTaskSaveBo(GatherTargetTypeEnum type, String model, String content, MultipartFile file,
+                               String runnerType) {
+    public GatherTaskSaveBo(GatherTargetTypeEnum type, String model, String content, MultipartFile file) {
+        this(type, model, content, file, null);
+    }
 }

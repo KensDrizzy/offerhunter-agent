@@ -96,6 +96,24 @@ public class OcDraftEntity implements FetchedDraftEntity {
     @Column(name = "remarks")
     private String remarks;
 
+    /**
+     * 关联采集源。
+     */
+    @Column(name = "source_id")
+    private Long sourceId;
+
+    /**
+     * 最近一次产出/更新该草稿的采集任务。
+     */
+    @Column(name = "source_task_id")
+    private Long sourceTaskId;
+
+    /**
+     * 执行来源：admin / agent / system。
+     */
+    @Column(name = "runner_type")
+    private String runnerType;
+
 
     /**
      * 薪资范围
@@ -179,6 +197,9 @@ public class OcDraftEntity implements FetchedDraftEntity {
         }
         if (this.remarks == null) {
             this.remarks = "";
+        }
+        if (this.runnerType == null) {
+            this.runnerType = "";
         }
         if (this.salary == null) {
             this.salary = "";

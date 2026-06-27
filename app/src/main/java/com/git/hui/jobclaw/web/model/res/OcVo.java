@@ -19,6 +19,12 @@ public class OcVo {
      */
     private Long draftId;
 
+    private Long sourceId;
+
+    private Long sourceTaskId;
+
+    private String runnerType;
+
     /**
      * 公司名称
      */

@@ -3,6 +3,14 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { getUserDetail, execLogout } from "@/lib/api";
 
+interface LoginUserInfo {
+    userId: number;
+    role: number;
+    nickname?: string;
+    avatar?: string;
+    timestamp?: number;
+}
+
 function parseJwt(token: string) {
     try {
         const base64Url = token.split('.')[1];
@@ -34,8 +42,8 @@ function getCookie(name: string): string | null {
 }
 
 const LoginUserContext = createContext<{
-    userInfo: { userId: number; role: number; nickname?: string; avatar?: string } | null,
-    setUserInfo: (u: any) => void,
+    userInfo: LoginUserInfo | null,
+    setUserInfo: (u: LoginUserInfo | null) => void,
     logout: () => void
 }>({ userInfo: null, setUserInfo: () => { }, logout: () => { } });
 
@@ -44,7 +52,7 @@ export function useLoginUser() {
 }
 
 export function LoginUserProvider({ children }: { children: React.ReactNode }) {
-    const [userInfo, setUserInfo] = useState<{ userId: number; role: number; nickname?: string; avatar?: string } | null>(null);
+    const [userInfo, setUserInfo] = useState<LoginUserInfo | null>(null);
 
     useEffect(() => {
         const fetchUserDetail = async () => {

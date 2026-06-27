@@ -11,6 +11,9 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -26,6 +29,13 @@ public interface GatherTaskRepository extends JpaRepository<GatherTaskEntity, Lo
      */
     GatherTaskEntity findFirstByStateOrderByCreateTimeAsc(Integer state);
 
+    List<GatherTaskEntity> findTop100BySourceIdIsNullOrderByIdAsc();
+
+    List<GatherTaskEntity> findTop500BySourceIdIsNotNullOrderByIdDesc();
+
+    @Modifying(clearAutomatically = true)
+    @Query(value = "update gather_task g set g.sourceId = :targetSourceId where g.sourceId = :sourceId")
+    int moveSourceTasks(@Param("sourceId") Long sourceId, @Param("targetSourceId") Long targetSourceId);
 
     default PageListVo<GatherTaskEntity> findList(GatherTaskSearchReq req) {
         Specification<GatherTaskEntity> spec = (root, query, criteriaBuilder) -> {
@@ -38,6 +48,12 @@ public interface GatherTaskRepository extends JpaRepository<GatherTaskEntity, Lo
             }
             if (req.getTaskId() != null) {
                 predicates.add(criteriaBuilder.equal(root.get("id"), req.getTaskId()));
+            }
+            if (req.getSourceId() != null) {
+                predicates.add(criteriaBuilder.equal(root.get("sourceId"), req.getSourceId()));
+            }
+            if (req.getRunnerType() != null && !req.getRunnerType().isBlank()) {
+                predicates.add(criteriaBuilder.equal(root.get("runnerType"), req.getRunnerType()));
             }
             if (req.getState() != null) {
                 predicates.add(criteriaBuilder.equal(root.get("state"), req.getState()));

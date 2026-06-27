@@ -128,4 +128,75 @@
             </column>
         </addColumn>
     </changeSet>
+
+    <!-- 采集源管理表 -->
+    <changeSet id="260627_00000005" author="Codex">
+        <sqlFile dbms="mysql" endDelimiter=";" encoding="UTF-8" path="db/changelog/gather_source_260627.sql"/>
+    </changeSet>
+
+    <!-- 采集任务关联采集源 -->
+    <changeSet id="260627_00000006" author="Codex">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="gather_task" columnName="source_id"/>
+            </not>
+        </preConditions>
+        <addColumn tableName="gather_task">
+            <column name="source_id" type="bigint" remarks="采集源ID"/>
+            <column name="source_version" type="int" defaultValueNumeric="1" remarks="采集源版本"/>
+            <column name="runner_type" type="varchar(32)" defaultValue="admin" remarks="执行来源：admin/agent/system">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+        <createIndex tableName="gather_task" indexName="idx_gather_task_source">
+            <column name="source_id"/>
+        </createIndex>
+        <createIndex tableName="gather_task" indexName="idx_gather_task_runner">
+            <column name="runner_type"/>
+        </createIndex>
+    </changeSet>
+
+    <!-- 草稿关联采集源和产出任务 -->
+    <changeSet id="260627_00000007" author="Codex">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="draft_oc" columnName="source_id"/>
+            </not>
+        </preConditions>
+        <addColumn tableName="draft_oc">
+            <column name="source_id" type="bigint" remarks="采集源ID"/>
+            <column name="source_task_id" type="bigint" remarks="产出草稿的采集任务ID"/>
+            <column name="runner_type" type="varchar(32)" defaultValue="" remarks="执行来源：admin/agent/system">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+        <createIndex tableName="draft_oc" indexName="idx_draft_oc_source">
+            <column name="source_id"/>
+        </createIndex>
+        <createIndex tableName="draft_oc" indexName="idx_draft_oc_source_task">
+            <column name="source_task_id"/>
+        </createIndex>
+    </changeSet>
+
+    <!-- 职位库保留采集源链路 -->
+    <changeSet id="260627_00000008" author="Codex">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="oc_info" columnName="source_id"/>
+            </not>
+        </preConditions>
+        <addColumn tableName="oc_info">
+            <column name="source_id" type="bigint" remarks="采集源ID"/>
+            <column name="source_task_id" type="bigint" remarks="产出来源任务ID"/>
+            <column name="runner_type" type="varchar(32)" defaultValue="" remarks="执行来源：admin/agent/system">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+        <createIndex tableName="oc_info" indexName="idx_oc_info_source">
+            <column name="source_id"/>
+        </createIndex>
+        <createIndex tableName="oc_info" indexName="idx_oc_info_runner">
+            <column name="runner_type"/>
+        </createIndex>
+    </changeSet>
 </databaseChangeLog>

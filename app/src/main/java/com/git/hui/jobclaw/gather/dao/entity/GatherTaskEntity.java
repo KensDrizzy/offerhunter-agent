@@ -44,6 +44,24 @@ public class GatherTaskEntity {
     private String model;
 
     /**
+     * 关联的采集源 ID。
+     */
+    @Column(name = "source_id")
+    private Long sourceId;
+
+    /**
+     * 执行时使用的采集源版本。
+     */
+    @Column(name = "source_version")
+    private Integer sourceVersion;
+
+    /**
+     * 执行来源：admin / agent / system。
+     */
+    @Column(name = "runner_type")
+    private String runnerType;
+
+    /**
      * 任务处理状态： 0 未处理 1 处理中 2 处理完成 3 处理失败
      */
     @Column(name = "state")

@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import { useRouter, useSearchParams } from "next/navigation"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   AlertCircle,
@@ -25,7 +26,6 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
 import {
@@ -44,7 +44,6 @@ import { cn } from "@/lib/utils"
 import { useToast } from "@/hooks/use-toast"
 import { useLoginUser } from "@/hooks/useLoginUser"
 
-type EntryTab = "entry" | "tasks"
 type SubmitTone = "success" | "error"
 
 interface TaskQueryState {
@@ -54,6 +53,8 @@ interface TaskQueryState {
   model: string
   type: string
   state: string
+  sourceId: string
+  runnerType: string
 }
 
 interface SubmitStatus {
@@ -85,6 +86,7 @@ interface TaskDraftResult {
   msg: string
   insertDraftIds: number[]
   updateDraftIds: number[]
+  unchangedDraftIds: number[]
 }
 
 interface StoredUserInfo {
@@ -236,6 +238,20 @@ function getTypeVisual(value?: string | number | null) {
   }
 }
 
+function GatherTypeOption({ option }: { option: GlobalConfigItemValue }) {
+  const visual = getTypeVisual(String(option.value))
+  const TypeIcon = visual.icon
+
+  return (
+    <div className="flex items-center gap-2">
+      <span className={cn("flex h-6 w-6 items-center justify-center rounded-md border", visual.className)}>
+        <TypeIcon className="h-3.5 w-3.5" />
+      </span>
+      <span>{option.intro}</span>
+    </div>
+  )
+}
+
 function getAcceptByType(aiType: string) {
   if (aiType === "6") return "image/*"
   if (aiType === "5") return ".csv"
@@ -271,13 +287,13 @@ function toDraftIdList(value: unknown) {
 function parseTaskDraftResult(result?: string | null): TaskDraftResult {
   const raw = result?.trim() || ""
   if (!raw) {
-    return { parsed: false, raw: "", msg: "", insertDraftIds: [], updateDraftIds: [] }
+    return { parsed: false, raw: "", msg: "", insertDraftIds: [], updateDraftIds: [], unchangedDraftIds: [] }
   }
 
   try {
     const parsed = JSON.parse(raw) as unknown
     if (!isRecord(parsed)) {
-      return { parsed: false, raw, msg: "", insertDraftIds: [], updateDraftIds: [] }
+      return { parsed: false, raw, msg: "", insertDraftIds: [], updateDraftIds: [], unchangedDraftIds: [] }
     }
     return {
       parsed: true,
@@ -285,25 +301,32 @@ function parseTaskDraftResult(result?: string | null): TaskDraftResult {
       msg: typeof parsed.msg === "string" ? parsed.msg : "",
       insertDraftIds: toDraftIdList(parsed.insertDraftIds ?? parsed.insert),
       updateDraftIds: toDraftIdList(parsed.updateDraftIds ?? parsed.update),
+      unchangedDraftIds: toDraftIdList(parsed.unchangedDraftIds ?? parsed.unchanged),
     }
   } catch {
-    return { parsed: false, raw, msg: "", insertDraftIds: [], updateDraftIds: [] }
+    return { parsed: false, raw, msg: "", insertDraftIds: [], updateDraftIds: [], unchangedDraftIds: [] }
   }
 }
 
 function getTaskDraftIds(result: TaskDraftResult) {
-  return Array.from(new Set([...result.insertDraftIds, ...result.updateDraftIds]))
+  return Array.from(new Set([...result.insertDraftIds, ...result.updateDraftIds, ...result.unchangedDraftIds]))
 }
 
-function buildDraftListHref(taskId: number, draftIds: number[]) {
+function buildDraftListHref(task: TaskListItem, draftIds: number[]) {
   const params = new URLSearchParams({
     draftIds: draftIds.join(","),
-    sourceTaskId: String(taskId),
+    sourceTaskId: String(task.taskId),
   })
+  if (task.sourceId) {
+    params.set("sourceId", String(task.sourceId))
+  }
+  if (task.runnerType) {
+    params.set("runnerType", task.runnerType)
+  }
   return `/admin/drafts?${params.toString()}`
 }
 
-function DraftChangeLine({ label, ids, tone }: { label: string; ids: number[]; tone: "insert" | "update" }) {
+function DraftChangeLine({ label, ids, tone }: { label: string; ids: number[]; tone: "insert" | "update" | "same" }) {
   if (ids.length === 0) {
     return null
   }
@@ -312,7 +335,9 @@ function DraftChangeLine({ label, ids, tone }: { label: string; ids: number[]; t
   const hiddenCount = ids.length - visibleIds.length
   const toneClass = tone === "insert"
     ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-    : "border-blue-200 bg-blue-50 text-blue-700"
+    : tone === "update"
+      ? "border-blue-200 bg-blue-50 text-blue-700"
+      : "border-slate-200 bg-slate-50 text-slate-600"
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
@@ -352,6 +377,7 @@ function TaskResultView({ task }: { task: TaskListItem }) {
       <div className="space-y-1.5">
         <DraftChangeLine label="新增草稿" ids={result.insertDraftIds} tone="insert" />
         <DraftChangeLine label="更新草稿" ids={result.updateDraftIds} tone="update" />
+        <DraftChangeLine label="无变化" ids={result.unchangedDraftIds} tone="same" />
         {draftIds.length === 0 && (
           <span className="line-clamp-2 text-sm text-content-secondary" title={result.msg || result.raw}>
             {result.msg && result.msg !== "success" ? result.msg : "未生成草稿"}
@@ -360,7 +386,7 @@ function TaskResultView({ task }: { task: TaskListItem }) {
       </div>
       {draftIds.length > 0 && (
         <Button asChild size="xs" variant="outline" className="h-8 border-slate-200 bg-white text-slate-700 hover:bg-slate-50">
-          <Link href={buildDraftListHref(task.taskId, draftIds)}>
+          <Link href={buildDraftListHref(task, draftIds)}>
             <ExternalLink className="h-3.5 w-3.5" />
             查看草稿
           </Link>
@@ -378,6 +404,8 @@ function buildTaskParams(taskQuery: TaskQueryState) {
     model: taskQuery.model !== ALL_VALUE ? taskQuery.model : undefined,
     type: taskQuery.type !== ALL_VALUE ? Number(taskQuery.type) : undefined,
     state: taskQuery.state !== ALL_VALUE ? Number(taskQuery.state) : undefined,
+    sourceId: taskQuery.sourceId ? Number(taskQuery.sourceId) : undefined,
+    runnerType: taskQuery.runnerType || undefined,
   }
 }
 
@@ -407,7 +435,11 @@ function isLocalhost() {
 
 export default function EntryPage() {
   // AIDEV-NOTE: AI-GENERATED admin entry polish
-  const [tab, setTab] = useState<EntryTab>("entry")
+  const router = useRouter()
+  const searchParams = useSearchParams()
+  const requestedTab = searchParams.get("tab") === "tasks" ? "tasks" : "entry"
+  const requestedSourceId = searchParams.get("sourceId") ?? ""
+  const requestedRunnerType = searchParams.get("runnerType") ?? ""
   const [aiType, setAiType] = useState("")
   const [aiModel, setAiModel] = useState("")
   const [aiInput, setAiInput] = useState("")
@@ -423,6 +455,8 @@ export default function EntryPage() {
     model: ALL_VALUE,
     type: ALL_VALUE,
     state: ALL_VALUE,
+    sourceId: requestedSourceId,
+    runnerType: requestedRunnerType,
   })
   const [taskList, setTaskList] = useState<TaskListItem[]>([])
   const [taskTotal, setTaskTotal] = useState(0)
@@ -451,6 +485,15 @@ export default function EntryPage() {
     Boolean(aiType && aiModel) &&
     (isFileType ? Boolean(selectedFile) : aiInput.trim().length > 0) &&
     !aiLoading
+
+  useEffect(() => {
+    setTaskQuery((current) => ({
+      ...current,
+      page: 1,
+      sourceId: requestedSourceId,
+      runnerType: requestedRunnerType,
+    }))
+  }, [requestedRunnerType, requestedSourceId, requestedTab])
 
   const ensureAdminSession = useCallback(async () => {
     if (typeof window === "undefined") {
@@ -576,7 +619,7 @@ export default function EntryPage() {
   }, [isFileType])
 
   useEffect(() => {
-    if (tab !== "tasks") return
+    if (requestedTab !== "tasks") return
 
     let active = true
     setTaskLoading(true)
@@ -603,7 +646,7 @@ export default function EntryPage() {
     return () => {
       active = false
     }
-  }, [tab, taskQuery, toast])
+  }, [requestedTab, taskQuery, toast])
 
   const refreshTasks = () => {
     setTaskQuery((current) => ({ ...current }))
@@ -617,6 +660,8 @@ export default function EntryPage() {
       model: ALL_VALUE,
       type: ALL_VALUE,
       state: ALL_VALUE,
+      sourceId: requestedSourceId,
+      runnerType: requestedRunnerType,
     })
   }
 
@@ -689,48 +734,7 @@ export default function EntryPage() {
   return (
     <div className="min-h-screen bg-surface-muted">
       <div className="mx-auto max-w-[1440px] px-6 py-5">
-        <Tabs value={tab} onValueChange={(value) => setTab(value as EntryTab)} className="space-y-4">
-          <section className="rounded-lg border border-surface-border bg-white px-5 py-3 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div className="flex min-w-0 flex-wrap items-center gap-4">
-                <div className="flex min-w-[240px] items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-blue-100 bg-blue-50 text-blue-600">
-                    <ClipboardList className="h-5 w-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <h1 className="text-xl font-semibold leading-7 text-content-primary">数据录入中心</h1>
-                    <p className="text-xs text-content-tertiary">职位线索投料、采集任务跟踪、历史任务重跑</p>
-                  </div>
-                </div>
-                <TabsList className="h-10 rounded-lg border border-surface-border bg-slate-50 p-1 shadow-none">
-                  <TabsTrigger value="entry" className="h-8 gap-1.5 rounded-md px-3 data-[state=active]:bg-blue-600 data-[state=active]:text-white">
-                    <ClipboardList className="h-3.5 w-3.5" />
-                    投料入口
-                  </TabsTrigger>
-                  <TabsTrigger value="tasks" className="h-8 gap-1.5 rounded-md px-3 data-[state=active]:bg-blue-600 data-[state=active]:text-white">
-                    <RefreshCcw className="h-3.5 w-3.5" />
-                    任务队列
-                  </TabsTrigger>
-                </TabsList>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="outline" className="h-8 gap-1.5 border-slate-200 bg-white px-3 text-slate-600">
-                  <FileText className="h-3.5 w-3.5" />
-                  文本 / HTML
-                </Badge>
-                <Badge variant="outline" className="h-8 gap-1.5 border-blue-200 bg-blue-50 px-3 text-blue-700">
-                  <Link2 className="h-3.5 w-3.5" />
-                  招聘链接
-                </Badge>
-                <Badge variant="outline" className="h-8 gap-1.5 border-emerald-200 bg-emerald-50 px-3 text-emerald-700">
-                  <FileSpreadsheet className="h-3.5 w-3.5" />
-                  表格 / 图片
-                </Badge>
-              </div>
-            </div>
-          </section>
-
-          <TabsContent value="entry" className="m-0">
+        {requestedTab === "entry" ? (
             <form onSubmit={handleAISubmit} className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
               <section className="rounded-lg border border-surface-border bg-white shadow-sm">
                 <div className="border-b border-surface-border px-5 py-4">
@@ -757,7 +761,7 @@ export default function EntryPage() {
                         <SelectContent>
                           {taskTypeOptions.map((option) => (
                             <SelectItem key={String(option.value)} value={String(option.value)}>
-                              {option.intro}
+                              <GatherTypeOption option={option} />
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -907,7 +911,7 @@ export default function EntryPage() {
                           size="sm"
                           variant="outline"
                           className="border-emerald-300 bg-white text-emerald-700 hover:bg-emerald-50"
-                          onClick={() => setTab("tasks")}
+                          onClick={() => router.push("/admin/entry?tab=tasks")}
                         >
                           查看任务队列
                         </Button>
@@ -971,9 +975,7 @@ export default function EntryPage() {
                 </section>
               </aside>
             </form>
-          </TabsContent>
-
-          <TabsContent value="tasks" className="m-0">
+        ) : (
             <section className="rounded-lg border border-surface-border bg-white shadow-sm">
               <div className="border-b border-surface-border px-5 py-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -995,6 +997,16 @@ export default function EntryPage() {
               </div>
 
               <div className="space-y-4 p-5">
+                {(taskQuery.sourceId || taskQuery.runnerType) && (
+                  <div className="flex flex-wrap items-center gap-2 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-sm text-blue-700">
+                    {taskQuery.sourceId && <span className="font-medium">来源 #{taskQuery.sourceId}</span>}
+                    {taskQuery.runnerType === "agent" && <span className="font-medium">Agent 自动作业</span>}
+                    {taskQuery.runnerType === "admin" && <span className="font-medium">Admin 半自动采集</span>}
+                    <Link href="/admin/entry?tab=tasks" className="ml-auto text-blue-700 underline-offset-4 hover:underline">
+                      清除上下文
+                    </Link>
+                  </div>
+                )}
                 <div className="flex flex-wrap items-center gap-2 rounded-lg border border-surface-border bg-slate-50 p-3">
                   <div className="relative">
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-content-muted" />
@@ -1026,7 +1038,7 @@ export default function EntryPage() {
                       <SelectItem value={ALL_VALUE}>全部类型</SelectItem>
                       {taskTypeOptions.map((option) => (
                         <SelectItem key={String(option.value)} value={String(option.value)}>
-                          {option.intro}
+                          <GatherTypeOption option={option} />
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -1090,7 +1102,21 @@ export default function EntryPage() {
                           const displayText = fullText.length > 180 ? `${fullText.slice(0, 180)}...` : fullText
                           return (
                             <TableRow key={task.taskId} className="bg-white">
-                              <TableCell className="font-medium text-content-primary">#{task.taskId}</TableCell>
+                              <TableCell className="font-medium text-content-primary">
+                                <div className="space-y-1">
+                                  <div>#{task.taskId}</div>
+                                  {task.sourceId && (
+                                    <Link href={`/admin/sources?sourceId=${task.sourceId}`} className="block text-xs text-blue-600 hover:underline">
+                                      来源 #{task.sourceId}
+                                    </Link>
+                                  )}
+                                  {task.runnerType && (
+                                    <span className="inline-flex rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
+                                      {task.runnerType === "agent" ? "Agent" : "Admin"}
+                                    </span>
+                                  )}
+                                </div>
+                              </TableCell>
                               <TableCell>
                                 <Badge variant="outline" className={cn("gap-1.5", visual.className)}>
                                   <TypeIcon className="h-3.5 w-3.5" />
@@ -1203,8 +1229,7 @@ export default function EntryPage() {
                 </div>
               </div>
             </section>
-          </TabsContent>
-        </Tabs>
+        )}
       </div>
 
       {previewImg && (

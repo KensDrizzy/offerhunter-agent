@@ -23,6 +23,18 @@ public class DraftSearchReq extends PageReq {
      */
     private String draftIds;
     /**
+     * 采集源 ID。
+     */
+    private Long sourceId;
+    /**
+     * 产出草稿的采集任务 ID。
+     */
+    private Long sourceTaskId;
+    /**
+     * 执行来源：admin / agent / system。
+     */
+    private String runnerType;
+    /**
      * 公司名称
      */
     private String companyName;

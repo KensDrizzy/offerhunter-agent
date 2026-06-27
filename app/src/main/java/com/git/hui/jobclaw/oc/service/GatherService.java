@@ -6,6 +6,7 @@ import com.git.hui.jobclaw.agents.jobfetch.service.model.FetchedJobInfo;
 import com.git.hui.jobclaw.constants.oc.DraftProcessEnum;
 import com.git.hui.jobclaw.constants.oc.DraftStateEnum;
 import com.git.hui.jobclaw.constants.oc.OcStateEnum;
+import com.git.hui.jobclaw.gather.model.GatherDraftContext;
 import com.git.hui.jobclaw.oc.convert.DraftConvert;
 import com.git.hui.jobclaw.oc.dao.entity.OcDraftEntity;
 import com.git.hui.jobclaw.oc.dao.entity.OcInfoEntity;
@@ -28,6 +29,7 @@ import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -166,6 +168,10 @@ public class GatherService implements JobInfoPersistService {
      * @param dataList 要保存的草稿数据列表，包含多个GatherOcDraftEntity对象
      */
     public GatherVo saveDraftDataList(List<OcDraftEntity> dataList) {
+        return saveDraftDataList(dataList, GatherDraftContext.empty());
+    }
+
+    public GatherVo saveDraftDataList(List<OcDraftEntity> dataList, GatherDraftContext context) {
         // 以公司名称 + 工作地点 + 更新时间 + 岗位 作为去重条件
         // 保存数据之前，需要先从数据库和自身的情况，做一个去重
         dataList = removeSameDraftItem(dataList);
@@ -173,6 +179,7 @@ public class GatherService implements JobInfoPersistService {
         // 基于db的数据，判断哪些是更新，哪些是插入
         List<OcDraftEntity> insertList = new ArrayList<>();
         List<OcDraftEntity> updateList = new ArrayList<>();
+        List<OcDraftEntity> unchangedList = new ArrayList<>();
         for (OcDraftEntity data : dataList) {
             List<OcDraftEntity> existingRecords = draftRepository.findByUniqueKey(
                     data.getCompanyName(),
@@ -187,27 +194,72 @@ public class GatherService implements JobInfoPersistService {
                 data.setState(DraftStateEnum.DRAFT.getValue());
                 data.setCreateTime(new Date());
                 data.setUpdateTime(new Date());
+                attachDraftContext(data, context);
                 data.autoInitVal();
                 draftRepository.save(data);
                 insertList.add(data);
             } else {
                 // 存在重复数据，更新已有的记录
                 for (OcDraftEntity existing : existingRecords) {
+                    data.autoInitVal();
+                    existing.autoInitVal();
+                    if (!isDraftChanged(existing, data)) {
+                        attachDraftContext(existing, context);
+                        if (context != null && (context.sourceId() != null || context.taskId() != null)) {
+                            draftRepository.save(existing);
+                        }
+                        unchangedList.add(existing);
+                        continue;
+                    }
                     // 更新数据ID，保持状态，但将处理状态改为未处理
                     data.setId(existing.getId());
                     data.setState(existing.getState());
                     data.setToProcess(DraftProcessEnum.UNPROCESS.getValue());
                     data.setCreateTime(existing.getCreateTime());
                     data.setUpdateTime(new Date());
+                    attachDraftContext(data, context);
                     data.autoInitVal();
                     // 保存更新后的记录
                     draftRepository.save(data);
+                    updateList.add(data);
                 }
-                updateList.add(data);
             }
         }
         draftRepository.flush();
-        return new GatherVo().setInsertList(insertList).setUpdateList(updateList);
+        return new GatherVo().setInsertList(insertList).setUpdateList(updateList).setUnchangedList(unchangedList);
+    }
+
+    private void attachDraftContext(OcDraftEntity draft, GatherDraftContext context) {
+        if (context == null) {
+            return;
+        }
+        if (context.sourceId() != null) {
+            draft.setSourceId(context.sourceId());
+        }
+        if (context.taskId() != null) {
+            draft.setSourceTaskId(context.taskId());
+        }
+        draft.setRunnerType(context.normalizedRunnerType());
+    }
+
+    private boolean isDraftChanged(OcDraftEntity existing, OcDraftEntity next) {
+        return !Objects.equals(existing.getCompanyName(), next.getCompanyName())
+                || !Objects.equals(existing.getCompanyType(), next.getCompanyType())
+                || !Objects.equals(existing.getCompanyIndustry(), next.getCompanyIndustry())
+                || !Objects.equals(existing.getJobLocation(), next.getJobLocation())
+                || !Objects.equals(existing.getRecruitmentType(), next.getRecruitmentType())
+                || !Objects.equals(existing.getRecruitmentTarget(), next.getRecruitmentTarget())
+                || !Objects.equals(existing.getPosition(), next.getPosition())
+                || !Objects.equals(existing.getDeliveryProgress(), next.getDeliveryProgress())
+                || !Objects.equals(existing.getLastUpdatedTime(), next.getLastUpdatedTime())
+                || !Objects.equals(existing.getDeadline(), next.getDeadline())
+                || !Objects.equals(existing.getRelatedLink(), next.getRelatedLink())
+                || !Objects.equals(existing.getJobAnnouncement(), next.getJobAnnouncement())
+                || !Objects.equals(existing.getInternalReferralCode(), next.getInternalReferralCode())
+                || !Objects.equals(existing.getRemarks(), next.getRemarks())
+                || !Objects.equals(existing.getSalary(), next.getSalary())
+                || !Objects.equals(existing.getEducation(), next.getEducation())
+                || !Objects.equals(existing.getExperience(), next.getExperience());
     }
 
     private List<OcDraftEntity> removeSameDraftItem(List<OcDraftEntity> dataList) {

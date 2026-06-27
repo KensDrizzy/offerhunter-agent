@@ -19,6 +19,16 @@ public class GatherTaskSearchReq extends PageReq {
     private Long taskId;
 
     /**
+     * 采集源 ID。
+     */
+    private Long sourceId;
+
+    /**
+     * 执行来源：admin / agent / system。
+     */
+    private String runnerType;
+
+    /**
      * 模型
      */
     private String model;

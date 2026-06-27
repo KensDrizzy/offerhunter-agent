@@ -44,10 +44,17 @@ export default function DraftsPage() {
     const searchParams = useSearchParams()
     const linkedDraftIds = useMemo(() => sanitizeDraftIds(searchParams.get("draftIds")), [searchParams])
     const sourceTaskId = searchParams.get("sourceTaskId") || ""
+    const sourceId = searchParams.get("sourceId") || ""
+    const runnerType = searchParams.get("runnerType") || ""
     const linkedDraftIdList = useMemo(() => linkedDraftIds ? linkedDraftIds.split(",") : [], [linkedDraftIds])
     const initialFilters = useMemo<DraftListQuery>(
-        () => linkedDraftIds ? { draftIds: linkedDraftIds } : {},
-        [linkedDraftIds]
+        () => ({
+            ...(linkedDraftIds ? { draftIds: linkedDraftIds } : {}),
+            ...(sourceId ? { sourceId: Number(sourceId) } : {}),
+            ...(sourceTaskId ? { sourceTaskId: Number(sourceTaskId) } : {}),
+            ...(runnerType ? { runnerType } : {}),
+        }),
+        [linkedDraftIds, runnerType, sourceId, sourceTaskId]
     )
     const [drafts, setDrafts] = useState<DraftItem[]>([])
     const [loading, setLoading] = useState(false)
@@ -84,6 +91,17 @@ export default function DraftsPage() {
         setPage(1)
     }, [linkedDraftIds])
 
+    useEffect(() => {
+        setFilters((prev) => ({
+            ...prev,
+            sourceId: sourceId ? Number(sourceId) : undefined,
+            sourceTaskId: sourceTaskId ? Number(sourceTaskId) : undefined,
+            runnerType: runnerType || undefined,
+        }))
+        setSelectedIds([])
+        setPage(1)
+    }, [runnerType, sourceId, sourceTaskId])
+
     const fetchData = async (params: DraftListQuery = {}) => {
         setLoading(true)
         setError(null)
@@ -119,6 +137,8 @@ export default function DraftsPage() {
         const params = new URLSearchParams(searchParams.toString())
         params.delete("draftIds")
         params.delete("sourceTaskId")
+        params.delete("sourceId")
+        params.delete("runnerType")
         const query = params.toString()
         router.replace(query ? `/admin/drafts?${query}` : "/admin/drafts")
     }
@@ -282,7 +302,7 @@ export default function DraftsPage() {
                         {publishLoading ? "发布中..." : "同步职位"}
                     </Button>
                 </div>
-                {linkedDraftIds && (
+                {(linkedDraftIds || sourceId || runnerType) && (
                     <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-800">
                         <div className="flex min-w-0 items-center gap-3">
                             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-blue-200 bg-white text-blue-600">
@@ -290,17 +310,23 @@ export default function DraftsPage() {
                             </div>
                             <div className="min-w-0">
                                 <div className="font-medium">
-                                    {sourceTaskId ? `来自采集任务 #${sourceTaskId}` : "来自采集任务"}
+                                    {sourceTaskId ? `来自采集任务 #${sourceTaskId}` : sourceId ? `来自采集源 #${sourceId}` : runnerType === "agent" ? "Agent 自动作业草稿" : "草稿过滤视图"}
                                 </div>
                                 <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
-                                    <span className="text-blue-700">仅显示 {linkedDraftIdList.length} 条关联草稿</span>
-                                    {linkedDraftIdList.slice(0, 8).map((id) => (
-                                        <span key={id} className="rounded-md bg-white px-1.5 py-0.5 font-medium text-blue-700">
-                                            #{id}
-                                        </span>
-                                    ))}
-                                    {linkedDraftIdList.length > 8 && (
-                                        <span className="text-blue-700">+{linkedDraftIdList.length - 8}</span>
+                                    {linkedDraftIds ? (
+                                        <>
+                                            <span className="text-blue-700">仅显示 {linkedDraftIdList.length} 条关联草稿</span>
+                                            {linkedDraftIdList.slice(0, 8).map((id) => (
+                                                <span key={id} className="rounded-md bg-white px-1.5 py-0.5 font-medium text-blue-700">
+                                                    #{id}
+                                                </span>
+                                            ))}
+                                            {linkedDraftIdList.length > 8 && (
+                                                <span className="text-blue-700">+{linkedDraftIdList.length - 8}</span>
+                                            )}
+                                        </>
+                                    ) : (
+                                        <span className="text-blue-700">按当前上下文过滤草稿列表</span>
                                     )}
                                 </div>
                             </div>

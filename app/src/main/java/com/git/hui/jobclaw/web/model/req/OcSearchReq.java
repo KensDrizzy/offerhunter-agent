@@ -10,6 +10,9 @@ import lombok.Data;
 @Data
 public class OcSearchReq extends PageReq {
     private Long id;
+    private Long sourceId;
+    private Long sourceTaskId;
+    private String runnerType;
     /**
      * 公司名称
      */

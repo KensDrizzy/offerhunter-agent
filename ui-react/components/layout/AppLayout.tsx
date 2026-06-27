@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
+import { Suspense, useState, useCallback, useEffect } from "react";
 import { useLoginModal } from "@/hooks/useLoginModal";
 import { Bell, User, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -19,12 +19,57 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
-import { useRouter, usePathname } from "next/navigation";
+import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { useLoginUser } from "@/hooks/useLoginUser";
 import { useToast } from "@/hooks/use-toast";
 import { getConfigValue } from "@/lib/config";
 import { getWxSseUrl, postWxCallback, GlobalConfigItemValue, getUserDetail, devWxLogin } from "@/lib/api";
 import { useSSE } from "@/hooks/useSSE";
+
+const adminDomains = [
+  { label: "采集工作台", href: "/admin/entry", paths: ["/admin/entry", "/admin/drafts", "/admin/jobs"] },
+  { label: "Agent作业台", href: "/admin/progress", paths: ["/admin/progress"] },
+  { label: "采集源管理", href: "/admin/sources", paths: ["/admin/sources"] },
+  { label: "平台配置", href: "/admin/llm-providers", paths: ["/admin/llm-providers", "/admin/llm-monitor", "/admin/dict", "/admin/users", "/admin/coupon", "/admin/user-config"] },
+];
+
+function AdminDomainNav({ pathname }: { pathname: string | null }) {
+  const searchParams = useSearchParams();
+  const sourceScoped =
+    Boolean(searchParams.get("sourceId") || searchParams.get("sourceTaskId")) &&
+    ["/admin/entry", "/admin/drafts", "/admin/jobs"].some((path) => pathname === path || pathname?.startsWith(`${path}/`));
+
+  return <AdminDomainNavContent pathname={pathname} sourceScoped={sourceScoped} />;
+}
+
+function AdminDomainNavFallback({ pathname }: { pathname: string | null }) {
+  return <AdminDomainNavContent pathname={pathname} sourceScoped={false} />;
+}
+
+function AdminDomainNavContent({ pathname, sourceScoped }: { pathname: string | null; sourceScoped: boolean }) {
+  return (
+    <nav className="flex items-center gap-1 rounded-lg bg-slate-50 p-1">
+      {adminDomains.map((domain) => {
+        const active = sourceScoped
+          ? domain.href === "/admin/sources"
+          : domain.paths.some((path) => pathname === path || pathname?.startsWith(`${path}/`));
+        return (
+          <a
+            key={domain.href}
+            href={domain.href}
+            className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+              active
+                ? "bg-white text-blue-600 shadow-sm"
+                : "text-gray-600 hover:bg-white hover:text-blue-600"
+            }`}
+          >
+            {domain.label}
+          </a>
+        );
+      })}
+    </nav>
+  );
+}
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { toast } = useToast();
@@ -235,11 +280,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 )}
               </div>
               {pathname?.startsWith("/admin") ? (
-                <nav className="flex space-x-6">
-                  <a href="#" className="text-gray-700 hover:text-blue-600">
-                    管理后台
-                  </a>
-                </nav>
+                <Suspense fallback={<AdminDomainNavFallback pathname={pathname} />}>
+                  <AdminDomainNav pathname={pathname} />
+                </Suspense>
               ) : (
                 <nav className="flex space-x-6">
                   <a

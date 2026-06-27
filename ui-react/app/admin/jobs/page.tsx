@@ -1,5 +1,6 @@
 "use client"
 import { useEffect, useState } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
@@ -53,13 +54,22 @@ interface JobOffer {
 }
 const PAGE_SIZE = 10
 export default function JobsPage() {
+    const router = useRouter()
+    const searchParams = useSearchParams()
+    const sourceId = searchParams.get("sourceId") || ""
+    const sourceTaskId = searchParams.get("sourceTaskId") || ""
+    const runnerType = searchParams.get("runnerType") || ""
     const [jobOffers, setJobOffers] = useState<any[]>([])
     const [loading, setLoading] = useState(false)
     const [error, setError] = useState<string | null>(null)
     const [page, setPage] = useState(1)
     const [pageSize] = useState(10)
     const [total, setTotal] = useState(0)
-    const [filters, setFilters] = useState<JobListQuery>({})
+    const [filters, setFilters] = useState<JobListQuery>({
+        ...(sourceId ? { sourceId: Number(sourceId) } : {}),
+        ...(sourceTaskId ? { sourceTaskId: Number(sourceTaskId) } : {}),
+        ...(runnerType ? { runnerType } : {}),
+    })
     const [editingOffer, setEditingOffer] = useState<JobOffer | null>(null)
     const [isAddingNew, setIsAddingNew] = useState(false)
     const [isDialogOpen, setIsDialogOpen] = useState(false)
@@ -132,12 +142,31 @@ export default function JobsPage() {
         // eslint-disable-next-line
     }, [page, filters])
 
+    useEffect(() => {
+        setFilters((prev) => ({
+            ...prev,
+            sourceId: sourceId ? Number(sourceId) : undefined,
+            sourceTaskId: sourceTaskId ? Number(sourceTaskId) : undefined,
+            runnerType: runnerType || undefined,
+        }))
+        setPage(1)
+    }, [runnerType, sourceId, sourceTaskId])
+
     const handleFilterChange = (key: keyof JobListQuery, value: string) => {
         if (value == '-1') {
             value = ''
         }
         setFilters((prev) => ({ ...prev, [key]: value }))
         setPage(1)
+    }
+
+    const clearSourceFilter = () => {
+        const params = new URLSearchParams(searchParams.toString())
+        params.delete("sourceId")
+        params.delete("sourceTaskId")
+        params.delete("runnerType")
+        const query = params.toString()
+        router.replace(query ? `/admin/jobs?${query}` : "/admin/jobs")
     }
 
     return (
@@ -192,6 +221,22 @@ export default function JobsPage() {
                     </div>
                     <Button onClick={execPublishBlogs}>发布公众号博文</Button>
                 </div>
+                {(sourceId || sourceTaskId || runnerType) && (
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-100 bg-blue-50/70 px-4 py-3">
+                        <div>
+                            <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-900">
+                                {sourceTaskId ? `来自任务 #${sourceTaskId}` : sourceId ? `来自采集源 #${sourceId}` : "来源上下文"}
+                                {runnerType && (
+                                    <Badge variant="outline" className="border-blue-200 bg-white text-blue-700">
+                                        {runnerType === "agent" ? "Agent" : runnerType === "admin" ? "Admin" : "System"}
+                                    </Badge>
+                                )}
+                            </div>
+                            <p className="mt-1 text-xs text-slate-500">按当前上下文过滤职位列表</p>
+                        </div>
+                        <Button variant="outline" size="sm" onClick={clearSourceFilter}>查看全部</Button>
+                    </div>
+                )}
                 <div className="bg-white rounded-lg shadow overflow-hidden">
                     {/* 设置表格大小：使用min-w-full确保表格宽度足够，text-base调整字体大小 */}
                     <Table className="min-w-full text-base">

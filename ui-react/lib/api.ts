@@ -156,6 +156,9 @@ export async function devWxLogin(type: "user" | "admin"): Promise<DevLoginRespon
 }
 
 export interface JobListQuery {
+  sourceId?: number;
+  sourceTaskId?: number;
+  runnerType?: string;
   companyName?: string;
   companyType?: string;
   jobLocation?: string;
@@ -564,6 +567,8 @@ export interface TaskListQuery {
   page?: number;
   size?: number;
   taskId?: number;
+  sourceId?: number;
+  runnerType?: string;
   model?: string;
   type?: number;
   state?: number;
@@ -573,6 +578,9 @@ export interface TaskListItem {
   taskId: number;
   type: number;
   model: string;
+  sourceId?: number;
+  sourceVersion?: number;
+  runnerType?: string;
   state: number;
   content: string;
   cnt: number;
@@ -610,10 +618,81 @@ export async function reRunTask(taskId: number): Promise<boolean> {
   throw new Error(res.data?.msg || "重跑任务失败");
 }
 
+export interface GatherSourceListQuery {
+  page?: number;
+  size?: number;
+  sourceId?: number;
+  type?: number;
+  ownerType?: string;
+  status?: string;
+  keyword?: string;
+}
+
+export interface GatherSourceItem {
+  sourceId: number;
+  type: number;
+  title: string;
+  content: string;
+  sourceHash: string;
+  contentHash: string;
+  version: number;
+  model: string;
+  ownerType: string;
+  runnerMode: string;
+  status: string;
+  lastTaskId?: number;
+  lastResultSummary?: string;
+  lastInsertCount: number;
+  lastUpdateCount: number;
+  lastUnchangedCount: number;
+  lastFailedCount: number;
+  lastSuccessTime?: number;
+  consecutiveFailCount: number;
+  createTime: number;
+  updateTime: number;
+}
+
+export interface GatherSourceListResponse {
+  list: GatherSourceItem[];
+  hasMore: boolean;
+  page: number;
+  size: number;
+  total: number;
+}
+
+export async function fetchGatherSourceList(
+  params: GatherSourceListQuery
+): Promise<GatherSourceListResponse> {
+  const res = await api.get("/api/admin/gather/source/list", { params });
+  if (res.data && res.data.code === 0) {
+    return res.data.data;
+  }
+  throw new Error(res.data?.msg || "获取采集源列表失败");
+}
+
+export async function fetchGatherSourceDetail(sourceId: number): Promise<GatherSourceItem> {
+  const res = await api.get("/api/admin/gather/source/detail", { params: { sourceId } });
+  if (res.data && res.data.code === 0) {
+    return res.data.data;
+  }
+  throw new Error(res.data?.msg || "获取采集源详情失败");
+}
+
+export async function reRunGatherSource(sourceId: number): Promise<number> {
+  const res = await api.get("/api/admin/gather/source/reRun", { params: { sourceId } });
+  if (res.data && res.data.code === 0) {
+    return Number(res.data.data);
+  }
+  throw new Error(res.data?.msg || "重新采集失败");
+}
+
 export interface DraftListQuery {
   page?: number;
   size?: number;
   draftIds?: string;
+  sourceId?: number;
+  sourceTaskId?: number;
+  runnerType?: string;
   companyName?: string;
   companyType?: string;
   jobLocation?: string;
@@ -644,6 +723,9 @@ export interface DraftItem {
   remarks: string;
   state: number;
   toProcess: number;
+  sourceId?: number;
+  sourceTaskId?: number;
+  runnerType?: string;
   createTime: string;
   updateTime: string;
 }

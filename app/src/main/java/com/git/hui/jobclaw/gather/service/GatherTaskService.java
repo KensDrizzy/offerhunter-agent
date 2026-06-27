@@ -4,10 +4,12 @@ import cn.hutool.core.io.IoUtil;
 import cn.idev.excel.util.BooleanUtils;
 import com.git.hui.jobclaw.core.bizexception.BizException;
 import com.git.hui.jobclaw.core.bizexception.StatusEnum;
+import com.git.hui.jobclaw.constants.gather.GatherRunnerTypes;
 import com.git.hui.jobclaw.constants.gather.GatherTargetTypeEnum;
 import com.git.hui.jobclaw.constants.gather.GatherTaskStateEnum;
 import com.git.hui.jobclaw.core.utils.SpringUtil;
 import com.git.hui.jobclaw.gather.convert.TaskConvert;
+import com.git.hui.jobclaw.gather.dao.entity.GatherSourceEntity;
 import com.git.hui.jobclaw.gather.dao.entity.GatherTaskEntity;
 import com.git.hui.jobclaw.gather.dao.repository.GatherTaskRepository;
 import com.git.hui.jobclaw.gather.model.GatherFileBo;
@@ -43,10 +45,13 @@ public class GatherTaskService {
 
     private final LocalStorageHelper localStorageHelper;
 
+    private final GatherSourceService gatherSourceService;
+
     @Autowired
-    public GatherTaskService(GatherTaskRepository gatherTaskRepository, LocalStorageHelper localStorageHelper) {
+    public GatherTaskService(GatherTaskRepository gatherTaskRepository, LocalStorageHelper localStorageHelper, GatherSourceService gatherSourceService) {
         this.gatherTaskRepository = gatherTaskRepository;
         this.localStorageHelper = localStorageHelper;
+        this.gatherSourceService = gatherSourceService;
     }
 
 
@@ -80,8 +85,12 @@ public class GatherTaskService {
             default -> null;
         };
 
-        GatherTaskEntity taskEntity = new GatherTaskEntity().setType(taskBo.type().getValue()).setModel(taskBo.model()).setContent(file != null ? file : taskBo.content()).setState(GatherTaskStateEnum.INIT.getValue()).setProcessTime(null).setCnt(0).setCreateTime(new Date()).setUpdateTime(new Date());
+        String persistedContent = file != null ? file : taskBo.content();
+        String runnerType = GatherRunnerTypes.normalize(taskBo.runnerType());
+        GatherSourceEntity source = gatherSourceService.resolveSource(taskBo.type().getValue(), taskBo.model(), persistedContent, runnerType);
+        GatherTaskEntity taskEntity = buildTask(taskBo.type().getValue(), taskBo.model(), persistedContent, source, runnerType);
         gatherTaskRepository.saveAndFlush(taskEntity);
+        gatherSourceService.attachTask(source.getId(), taskEntity.getId());
 
         // 发布任务新增事件，主动触发一次任务调度
         SpringUtil.getContext().publishEvent(new TaskChangeListener(this, taskEntity.getId(), GatherTaskStateEnum.INIT));
@@ -94,15 +103,37 @@ public class GatherTaskService {
             file = tempSaveInputFile(taskBo.file());
         }
 
-        GatherTaskEntity taskEntity = new GatherTaskEntity()
-                .setType(0)
-                .setModel(taskBo.model())
-                .setContent(file != null ? file : taskBo.content())
+        String persistedContent = file != null ? file : taskBo.content();
+        GatherSourceEntity source = gatherSourceService.resolveSource(0, taskBo.model(), persistedContent, GatherRunnerTypes.AGENT);
+        GatherTaskEntity taskEntity = buildTask(0, taskBo.model(), persistedContent, source, GatherRunnerTypes.AGENT);
+        gatherTaskRepository.saveAndFlush(taskEntity);
+        gatherSourceService.attachTask(source.getId(), taskEntity.getId());
+        return taskEntity;
+    }
+
+    public GatherTaskEntity addTaskFromSource(Long sourceId) {
+        GatherSourceEntity source = gatherSourceService.getSource(sourceId);
+        String runnerType = GatherRunnerTypes.normalize(source.getOwnerType());
+        GatherTaskEntity taskEntity = buildTask(source.getType(), source.getModel(), source.getContent(), source, runnerType);
+        gatherTaskRepository.saveAndFlush(taskEntity);
+        gatherSourceService.attachTask(source.getId(), taskEntity.getId());
+        SpringUtil.getContext().publishEvent(new TaskChangeListener(this, taskEntity.getId(), GatherTaskStateEnum.INIT));
+        return taskEntity;
+    }
+
+    private GatherTaskEntity buildTask(Integer type, String model, String content, GatherSourceEntity source, String runnerType) {
+        return new GatherTaskEntity()
+                .setType(type == null ? 0 : type)
+                .setModel(model)
+                .setContent(content)
+                .setSourceId(source == null ? null : source.getId())
+                .setSourceVersion(source == null ? null : source.getVersion())
+                .setRunnerType(GatherRunnerTypes.normalize(runnerType))
                 .setState(GatherTaskStateEnum.INIT.getValue())
                 .setProcessTime(null)
-                .setCnt(0).setCreateTime(new Date()).setUpdateTime(new Date());
-        gatherTaskRepository.saveAndFlush(taskEntity);
-        return taskEntity;
+                .setCnt(0)
+                .setCreateTime(new Date())
+                .setUpdateTime(new Date());
     }
 
     /**
@@ -134,10 +165,11 @@ public class GatherTaskService {
         tasks.setProcessTime(new Date());
         tasks.setUpdateTime(new Date());
         gatherTaskRepository.saveAndFlush(tasks);
+        gatherSourceService.updateTypeIfUnknown(tasks.getSourceId(), tasks.getType());
 
         // 发送任务状态变更消息
         SpringUtil.getContext().publishEvent(new TaskChangeListener(this, tasks.getId(), GatherTaskStateEnum.PROCESSING));
-        return new GatherTaskProcessBo(tasks.getId(), IntBaseEnum.getEnumByCode(GatherTargetTypeEnum.class, tasks.getType()), tasks.getModel(), tasks.getContent());
+        return new GatherTaskProcessBo(tasks.getId(), IntBaseEnum.getEnumByCode(GatherTargetTypeEnum.class, tasks.getType()), tasks.getModel(), tasks.getContent(), tasks.getSourceId(), tasks.getSourceVersion(), tasks.getRunnerType());
     }
 
     /**
@@ -159,6 +191,7 @@ public class GatherTaskService {
         tasks.setUpdateTime(new Date());
 
         gatherTaskRepository.saveAndFlush(tasks);
+        gatherSourceService.refreshResult(tasks.getSourceId(), tasks.getId(), res);
         // 发送任务状态变更消息
         SpringUtil.getContext().publishEvent(new TaskChangeListener(this, tasks.getId(), state));
     }

@@ -35,6 +35,24 @@ public class OcInfoEntity implements OcJobInfo {
     private Long draftId;
 
     /**
+     * 采集源 ID。
+     */
+    @Column(name = "source_id")
+    private Long sourceId;
+
+    /**
+     * 产出来源任务 ID。
+     */
+    @Column(name = "source_task_id")
+    private Long sourceTaskId;
+
+    /**
+     * 执行来源：admin / agent / system。
+     */
+    @Column(name = "runner_type")
+    private String runnerType;
+
+    /**
      * 公司名称
      */
     @Column(name = "company_name")

@@ -28,6 +28,12 @@ public class TaskVo {
      */
     private String model;
 
+    private Long sourceId;
+
+    private Integer sourceVersion;
+
+    private String runnerType;
+
     /**
      * 任务处理状态： 0 未处理 1 处理中 2 处理完成 3 处理失败
      */

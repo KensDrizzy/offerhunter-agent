@@ -12,6 +12,9 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.util.CollectionUtils;
 
 import java.util.ArrayList;
@@ -20,10 +23,30 @@ import java.util.List;
 
 public interface OcRepository extends JpaRepository<OcInfoEntity, Long>, JpaSpecificationExecutor<OcInfoEntity> {
 
+    boolean existsBySourceIdIsNull();
+
 
     List<OcInfoEntity> findByDraftIdInAndStateNot(
             List<Long> draftIds, Integer state
     );
+
+    @Modifying(clearAutomatically = true)
+    @Query(value = """
+            update oc_info g
+            set g.sourceId = :sourceId, g.sourceTaskId = :sourceTaskId, g.runnerType = :runnerType
+            where g.draftId in (:draftIds)
+            and (g.sourceId is null or g.sourceTaskId is null or g.runnerType is null or g.runnerType = '')
+            """)
+    int updateSourceContextByDraftIds(
+            @Param("draftIds") List<Long> draftIds,
+            @Param("sourceId") Long sourceId,
+            @Param("sourceTaskId") Long sourceTaskId,
+            @Param("runnerType") String runnerType
+    );
+
+    @Modifying(clearAutomatically = true)
+    @Query(value = "update oc_info g set g.sourceId = :targetSourceId where g.sourceId = :sourceId")
+    int moveSourceContext(@Param("sourceId") Long sourceId, @Param("targetSourceId") Long targetSourceId);
 
 
     /**
@@ -38,6 +61,15 @@ public interface OcRepository extends JpaRepository<OcInfoEntity, Long>, JpaSpec
 
             if (req.getId() != null) {
                 predicates.add(criteriaBuilder.equal(root.get("id"), req.getId()));
+            }
+            if (req.getSourceId() != null) {
+                predicates.add(criteriaBuilder.equal(root.get("sourceId"), req.getSourceId()));
+            }
+            if (req.getSourceTaskId() != null) {
+                predicates.add(criteriaBuilder.equal(root.get("sourceTaskId"), req.getSourceTaskId()));
+            }
+            if (req.getRunnerType() != null && !req.getRunnerType().isEmpty()) {
+                predicates.add(criteriaBuilder.equal(root.get("runnerType"), req.getRunnerType()));
             }
             if (req.getCompanyName() != null && !req.getCompanyName().isEmpty()) {
                 predicates.add(criteriaBuilder.like(root.get("companyName"), "%" + req.getCompanyName() + "%"));

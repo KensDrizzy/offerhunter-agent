@@ -4,6 +4,7 @@ import com.git.hui.jobclaw.agents.AgentExecutor;
 import com.git.hui.jobclaw.agents.OcAgentState;
 import com.git.hui.jobclaw.components.async.AsyncUtil;
 import com.git.hui.jobclaw.core.apis.context.ReqInfoContext;
+import com.git.hui.jobclaw.constants.gather.GatherRunnerTypes;
 import com.git.hui.jobclaw.constants.gather.GatherTargetTypeEnum;
 import com.git.hui.jobclaw.constants.gather.GatherTaskStateEnum;
 import com.git.hui.jobclaw.constants.user.LoginConstants;
@@ -12,13 +13,16 @@ import com.git.hui.jobclaw.core.apis.context.UserRoleEnum;
 import com.git.hui.jobclaw.gather.dao.entity.GatherTaskEntity;
 import com.git.hui.jobclaw.gather.model.GatherFileBo;
 import com.git.hui.jobclaw.gather.model.GatherTaskSaveBo;
+import com.git.hui.jobclaw.gather.service.GatherSourceService;
 import com.git.hui.jobclaw.gather.service.GatherTaskService;
 import com.git.hui.jobclaw.gather.service.OfferGatherService;
 import com.git.hui.jobclaw.core.utils.json.IntBaseEnum;
 import com.git.hui.jobclaw.core.apis.PageListVo;
 import com.git.hui.jobclaw.web.model.req.GatherReq;
+import com.git.hui.jobclaw.web.model.req.GatherSourceSearchReq;
 import com.git.hui.jobclaw.web.model.req.GatherTaskSearchReq;
 import com.git.hui.jobclaw.web.model.res.GatherVo;
+import com.git.hui.jobclaw.web.model.res.GatherSourceVo;
 import com.git.hui.jobclaw.web.model.res.TaskVo;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -46,13 +50,16 @@ public class AdminOfferGatherController {
 
     private final GatherTaskService gatherTaskService;
 
+    private final GatherSourceService gatherSourceService;
+
     private final AgentExecutor agentExecutor;
 
 
     @Autowired
-    public AdminOfferGatherController(OfferGatherService offerGatherService, GatherTaskService gatherTaskService, AgentExecutor agentExecutor) {
+    public AdminOfferGatherController(OfferGatherService offerGatherService, GatherTaskService gatherTaskService, GatherSourceService gatherSourceService, AgentExecutor agentExecutor) {
         this.offerGatherService = offerGatherService;
         this.gatherTaskService = gatherTaskService;
+        this.gatherSourceService = gatherSourceService;
         this.agentExecutor = agentExecutor;
     }
 
@@ -91,7 +98,7 @@ public class AdminOfferGatherController {
             file = ((MultipartHttpServletRequest) request).getFile("file");
         }
         GatherTargetTypeEnum type = IntBaseEnum.getEnumByCode(GatherTargetTypeEnum.class, req.type());
-        GatherTaskSaveBo saveBo = new GatherTaskSaveBo(type, req.model(), req.content(), file);
+        GatherTaskSaveBo saveBo = new GatherTaskSaveBo(type, req.model(), req.content(), file, GatherRunnerTypes.ADMIN);
         return gatherTaskService.addTask(saveBo) != null;
     }
 
@@ -107,6 +114,22 @@ public class AdminOfferGatherController {
             req.setType(null);
         }
         return gatherTaskService.searchList(req);
+    }
+
+    @RequestMapping(path = "source/list")
+    public PageListVo<GatherSourceVo> sourceList(GatherSourceSearchReq req) {
+        return gatherSourceService.searchList(req);
+    }
+
+    @GetMapping(path = "source/detail")
+    public GatherSourceVo sourceDetail(Long sourceId) {
+        return gatherSourceService.detail(sourceId);
+    }
+
+    @RequestMapping(path = "source/reRun")
+    public Long reRunSource(Long sourceId) {
+        Assert.notNull(sourceId, "sourceId can not be null");
+        return gatherTaskService.addTaskFromSource(sourceId).getId();
     }
 
     /**
@@ -144,7 +167,7 @@ public class AdminOfferGatherController {
         }
 
         GatherTargetTypeEnum type = IntBaseEnum.getEnumByCode(GatherTargetTypeEnum.class, req.type());
-        GatherTaskSaveBo saveBo = new GatherTaskSaveBo(type, req.model(), req.content(), file);
+        GatherTaskSaveBo saveBo = new GatherTaskSaveBo(type, req.model(), req.content(), file, GatherRunnerTypes.AGENT);
         GatherTaskEntity task = gatherTaskService.directAddTask(saveBo);
         return task.getId();
     }
