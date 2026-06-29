@@ -20,6 +20,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 草稿数据清洗Agent
@@ -112,6 +114,7 @@ public class DraftWasherAgent extends BaseAgent {
     }
 
     private static final Map<String, String> RECRUITMEN_TYPE = Map.of("实习", "暑期实习", "暑假实习", "暑期实习");
+    private static final Pattern YEAR_PATTERN = Pattern.compile("(20\\d{2})");
 
     private boolean formatRecruitmentType(OcDraftEntity draft) {
         // 招聘类型
@@ -130,9 +133,15 @@ public class DraftWasherAgent extends BaseAgent {
     private boolean formatRecruitmentTarget(OcDraftEntity draft) {
         CommonDictVo dict = commonDictService.queryDict(OcConstants.APP, OcConstants.RECRUITMENT_TARGET_KEY);
         if (dict == null) return false;
+        if (StringUtils.isBlank(draft.getRecruitmentTarget())) return false;
+
+        boolean normalized = normalizeFallRecruitmentTarget(draft);
         if (dict.items().stream()
                 .anyMatch(item -> draft.getRecruitmentTarget().equals(item.value()) || draft.getRecruitmentTarget()
                         .equals(item.intro()))) {
+            if (normalized) {
+                ocDraftRepository.save(draft);
+            }
             return true;
         }
 
@@ -148,6 +157,31 @@ public class DraftWasherAgent extends BaseAgent {
             ocDraftRepository.save(draft);
         }
         return ans;
+    }
+
+    private boolean normalizeFallRecruitmentTarget(OcDraftEntity draft) {
+        if (StringUtils.isBlank(draft.getRecruitmentType()) || !draft.getRecruitmentType().contains("秋招")) {
+            return false;
+        }
+
+        Matcher matcher = YEAR_PATTERN.matcher(StringUtils.defaultString(draft.getLastUpdatedTime()));
+        if (!matcher.find()) {
+            return false;
+        }
+
+        String recruitYear = matcher.group(1);
+        String nextGraduateYear = String.valueOf(Integer.parseInt(recruitYear) + 1);
+        String target = draft.getRecruitmentTarget();
+        String normalized = target
+                .replace(recruitYear + "届毕业生", nextGraduateYear + "年毕业生")
+                .replace(recruitYear + "届", nextGraduateYear + "年毕业生")
+                .replace(recruitYear + "年毕业生", nextGraduateYear + "年毕业生");
+        if (target.equals(normalized)) {
+            return false;
+        }
+
+        draft.setRecruitmentTarget(normalized);
+        return true;
     }
 
     private boolean autoTrans(CommonDictVo companyTypes, OcDraftEntity draft, Map<String, String> map,
