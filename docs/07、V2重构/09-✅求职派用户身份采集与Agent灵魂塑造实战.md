@@ -813,3 +813,50 @@ public class RedisCollectionStateManager extends UnifiedCollectionStateManager {
 2. **增量更新范围扩大**：当前只增量更新 user.md，可以扩展到 soul.md（从后续对话中学习用户偏好的变化）
 3. **群聊场景支持**：当前群聊完全跳过身份采集。未来可以为群聊设计轻量级 Scope 模式——只采集"用户在群聊中的角色"，不采集完整画像
 4. **采集进度通知**：当前 Phase 3 在后台静默执行，用户不知道"身份已完善"。可以在 info.md 生成完成后推送一条无打扰提示
+
+---
+
+:::success
+相关代码：
+- IIdentityAgent 接口：`core/src/main/java/com/git/hui/jobclaw/core/agent/IIdentityAgent.java`
+- IdentityAgent 实现：`agents/identity-collector-agent/src/main/java/com/git/hui/jobclaw/agents/identity/IdentityAgent.java`
+- IdentityConfiguration：`agents/identity-collector-agent/src/main/java/com/git/hui/jobclaw/agents/identity/IdentityConfiguration.java`
+- 全流程调度器：`agents/identity-collector-agent/src/main/java/com/git/hui/jobclaw/agents/identity/init/UnifiedIdentityInitializer.java`
+- 全流程状态：`agents/identity-collector-agent/src/main/java/com/git/hui/jobclaw/agents/identity/init/UnifiedCollectionState.java`
+- 全流程状态管理器：`agents/identity-collector-agent/src/main/java/com/git/hui/jobclaw/agents/identity/init/UnifiedCollectionStateManager.java`
+- 阶段内状态：`agents/identity-collector-agent/src/main/java/com/git/hui/jobclaw/agents/identity/init/CollectionState.java`
+- 采集器接口：`agents/identity-collector-agent/src/main/java/com/git/hui/jobclaw/agents/identity/init/InfoCollector.java`
+- Soul 采集器：`agents/identity-collector-agent/src/main/java/com/git/hui/jobclaw/agents/identity/soul/UserAgentSoulCollector.java`
+- Soul 提取器：`agents/identity-collector-agent/src/main/java/com/git/hui/jobclaw/agents/identity/soul/UserAgentSoulExtractor.java`
+- Soul 管理器：`agents/identity-collector-agent/src/main/java/com/git/hui/jobclaw/agents/identity/soul/UserAgentSoulManager.java`
+- Info 采集器：`agents/identity-collector-agent/src/main/java/com/git/hui/jobclaw/agents/identity/info/UserAgentInfoCollector.java`
+- Info 提取器：`agents/identity-collector-agent/src/main/java/com/git/hui/jobclaw/agents/identity/info/UserAgentInfoExtractor.java`
+- Info 管理器：`agents/identity-collector-agent/src/main/java/com/git/hui/jobclaw/agents/identity/info/UserAgentInfoManager.java`
+- 用户画像管理器：`agents/identity-collector-agent/src/main/java/com/git/hui/jobclaw/agents/identity/user/UserIdentityManager.java`
+- 用户画像提取器：`agents/identity-collector-agent/src/main/java/com/git/hui/jobclaw/agents/identity/user/UserIdentityExtractor.java`
+- 采集器选择器：`agents/identity-collector-agent/src/main/java/com/git/hui/jobclaw/agents/identity/user/IdentityCollectorSelector.java`
+- AI 采集器：`agents/identity-collector-agent/src/main/java/com/git/hui/jobclaw/agents/identity/user/collector/AiBasedIdentityCollector.java`
+- 规则采集器：`agents/identity-collector-agent/src/main/java/com/git/hui/jobclaw/agents/identity/user/collector/RuleBasedIdentityCollector.java`
+- 全局操作手册管理器：`agents/identity-collector-agent/src/main/java/com/git/hui/jobclaw/agents/identity/global/AgentIdentityManager.java`
+- 消息路由集成：`core/src/main/java/com/git/hui/jobclaw/core/router/MsgRouter.java`
+- Prompt 模板（Soul 采集）：`agents/identity-collector-agent/src/main/resources/prompts/agent-soul-collect-prompt.md`
+- Prompt 模板（Soul 提取）：`agents/identity-collector-agent/src/main/resources/prompts/agent-soul-extraction-prompt.md`
+- Prompt 模板（Info 提取）：`agents/identity-collector-agent/src/main/resources/prompts/agent-info-extraction-prompt.md`
+- Prompt 模板（用户采集）：`agents/identity-collector-agent/src/main/resources/prompts/user-identity-collect-prompt.md`
+- Prompt 模板（用户提取）：`agents/identity-collector-agent/src/main/resources/prompts/user-identity-extraction-prompt.md`
+- Soul 模板：`agents/identity-collector-agent/src/main/resources/templates/soul-template.md`
+- Info 模板：`agents/identity-collector-agent/src/main/resources/templates/info-template.md`
+- 自动装配：`agents/identity-collector-agent/src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`
+- Prompt 注入（BizAgentLlmCaller）：`core/src/main/java/com/git/hui/jobclaw/core/agent/llm/BizAgentLlmCaller.java`
+- Prompt 注入（UserPreferenceBasedLlmCaller）：`core/src/main/java/com/git/hui/jobclaw/core/agent/llm/UserPreferenceBasedLlmCaller.java`
+- 异步更新触发：`core/src/main/java/com/git/hui/jobclaw/core/agent/memory/FileSystemChatMemoryRepository.java`
+:::
+
+---
+
+> 相关文档：
+> - [消息路由与多轮对话状态管理](./08-✅求职派消息路由与多轮对话状态管理实战.md)
+> - [LLM 大模型层设计](./03-✅求职派LLM大模型层设计与实现实战.md)
+> - [消息模型与事件总线](./02-✅求职派消息模型与事件总线设计实战.md)
+> - [V2 重构总览](./00-求职派V2重构：从单体应用到多Agent运行时.md)
+> - [用户偏好设置与多用户隔离](./10-✅求职派用户偏好设置与多用户隔离实战.md)
