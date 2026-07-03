@@ -55,14 +55,60 @@ JobClaw/
 
 首次启动建议参考 [JobClaw 首次启动指南](docs/getting-started.md)。
 
+JobClaw 的本地启动分为 H2 和 MySQL 两种方案，区别由 Maven profile 决定，不是只改 `.env` 就能切换数据库。
+
+### 方案一：H2 本地开发（默认 dev）
+
+默认命令使用 `dev` 资源配置，会复制 `app/src/main/resources-env/dev` 下的配置。这个方案使用本地 H2 文件数据库，适合快速启动和普通本地开发。
+
 ```bash
 cp .env.example .env
 cp workspace/datas/jobclaw.mv.db workspace/datas/jobclaw-my.mv.db
 # 在 .env 中设置 JOBCLAW_DATABASE_NAME=jobclaw-my
+# H2 默认账号为 sa，密码为空：
+# DATABASE_USERNAME=sa
+# DATABASE_PASSWORD=
 # 大模型 API Key 在后台「LLM供应商」页面配置
 
 ./mvnw spring-boot:run -pl app
 ```
+
+H2 配置要点：
+
+- 默认 profile：`dev`
+- 数据库配置：`app/src/main/resources-env/dev/application-dal.yaml`
+- 数据库地址：`jdbc:h2:${AGENT_WORKSPACE:file:./workspace/}datas/${jobclaw.database.name}`
+- 表结构策略：Hibernate `ddl-auto=update`
+- 不依赖本机 MySQL
+
+注意：如果使用默认 dev 命令，但 `.env` 中仍保留 MySQL 账号，例如 `DATABASE_USERNAME=root`、`DATABASE_PASSWORD=123456`，应用仍然会连接 H2，并可能因为 H2 用户名密码不匹配而启动失败。
+
+### 方案二：MySQL 本地开发（test profile）
+
+如果要使用 MySQL，必须显式加 `-Ptest`。这个 profile 会复制 `app/src/main/resources-env/test` 下的配置，并启用 MySQL + Liquibase。
+
+```bash
+cp .env.example .env
+# 按本机 MySQL 配置修改 .env：
+# JOBCLAW_DATABASE_NAME=jobclaw
+# DATABASE_HOST=localhost
+# DATABASE_PORT=3306
+# DATABASE_USERNAME=root
+# DATABASE_PASSWORD=123456
+
+./mvnw -Ptest -pl app spring-boot:run
+```
+
+MySQL 配置要点：
+
+- Maven profile：`test`
+- 数据库配置：`app/src/main/resources-env/test/application-dal.yaml`
+- 数据库地址：`jdbc:mysql://${DATABASE_HOST}:${DATABASE_PORT}/${jobclaw.database.name}`
+- 表结构策略：Hibernate `ddl-auto=none`
+- 建表和变更：Liquibase，入口为 `db/changelog/db.changelog-master.xml`
+- JDBC URL 带有 `createDatabaseIfNotExist=true`，数据库不存在时会尝试自动创建
+
+这里的 `test` 是项目里的 Maven profile 名称，表示使用 MySQL + Liquibase 这套本地/测试环境资源，不等同于运行单元测试。运行测试仍然使用下面的 `./mvnw test` 命令。
 
 默认访问地址：`http://localhost:8087`
 
