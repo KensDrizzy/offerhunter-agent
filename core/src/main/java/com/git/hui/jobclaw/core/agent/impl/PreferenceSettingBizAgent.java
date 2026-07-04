@@ -145,7 +145,7 @@ public class PreferenceSettingBizAgent extends AbsBizAgent {
                 throw new IllegalArgumentException("不支持的模型类型: " + type);
         }
 
-        aiUserPreferenceService.saveOrUpdate(Long.parseLong(jobClawUserId), JsonUtil.toStr(modelPreference));
+        aiUserPreferenceService.saveOrUpdate(Long.parseLong(jobClawUserId), JsonUtil.toStr(entry));
         return "设置成功";
     }
 
@@ -165,7 +165,7 @@ public class PreferenceSettingBizAgent extends AbsBizAgent {
         }
 
         tag.setApiKey(apiKey);
-        aiUserPreferenceService.saveOrUpdate(Long.parseLong(jobClawUserId), JsonUtil.toStr(tag));
+        aiUserPreferenceService.saveOrUpdate(Long.parseLong(jobClawUserId), JsonUtil.toStr(entry));
         return "设置成功";
     }
 

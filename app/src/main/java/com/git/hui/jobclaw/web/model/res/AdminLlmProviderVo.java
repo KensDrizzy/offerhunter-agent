@@ -14,6 +14,7 @@ import java.util.Map;
 @Data
 public class AdminLlmProviderVo {
     private Map<String, ProviderConfigVo> providers;
+    private DefaultModelVo defaults;
 
     @Data
     public static class ProviderConfigVo {
@@ -32,5 +33,11 @@ public class AdminLlmProviderVo {
         private String type;
         private Boolean multimodal;
         private String billingType;
+    }
+
+    @Data
+    public static class DefaultModelVo {
+        private String text;
+        private String vision;
     }
 }

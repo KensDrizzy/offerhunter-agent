@@ -170,6 +170,12 @@ public enum PresetAgentIntro implements BizAgent.AgentIntro {
     CURRENT_AGENT("current_agent", "查看当前Agent", "查看当前Agent", "/current"),
 
     /**
+     * MODEL: 查看和切换当前用户默认模型
+     * 触发场景：用户通过/model命令查询或切换默认模型
+     */
+    MODEL("model", "模型管理", "查看和切换当前用户默认模型", "/model"),
+
+    /**
      * TASK_QUERY: 查询任务状态
      * 触发场景：用户通过/task命令查询职位抓取任务状态
      */

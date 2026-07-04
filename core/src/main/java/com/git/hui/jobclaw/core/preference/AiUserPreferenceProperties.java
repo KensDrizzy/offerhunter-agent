@@ -38,10 +38,24 @@ public class AiUserPreferenceProperties {
      */
     private Map<String, ProviderConfig> providers;
     public UserPreferenceEntry getUserPreference(String userId) {
+        if (userId == null || preference == null) {
+            return null;
+        }
+
+        UserPreferenceEntry defaultFallback = null;
         for (UserPreferenceEntry entry : preference) {
-            if (entry.getUserId().equals(userId)) {
+            if (entry == null) {
+                continue;
+            }
+            if (userId.equals(entry.getUserId())) {
                 return entry;
             }
+            if ("total".equals(userId) && entry.getUserId() == null && entry.getModels() != null) {
+                defaultFallback = entry;
+            }
+        }
+        if (defaultFallback != null) {
+            return defaultFallback;
         }
         if (NumberUtil.isNumber(userId)) {
             return aiUserPreferenceService.loadUserPreferenceConfiguration(Long.valueOf(userId));

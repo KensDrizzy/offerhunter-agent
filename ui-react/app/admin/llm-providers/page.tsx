@@ -25,10 +25,12 @@ import {useToast} from "@/hooks/use-toast";
 import {cn} from "@/lib/utils";
 import {
     AdminLlmProviderConfig,
+    AdminLlmProviderDefaults,
     AdminLlmProviderTestResponse,
     UserModelConfig,
     deleteAdminLlmProvider,
     getAdminLlmProviders,
+    saveAdminLlmProviderDefaults,
     saveAdminLlmProvider,
     testAdminLlmProvider,
 } from "@/lib/api";
@@ -65,6 +67,13 @@ type ProviderRow = {
     config: AdminLlmProviderConfig;
 };
 
+type DefaultModelOption = {
+    value: string;
+    label: string;
+    type: string;
+    billingType?: string;
+};
+
 type ModelError = {
     name?: string;
     type?: string;
@@ -93,9 +102,11 @@ const getProviderDisplayName = (provider: string, config?: AdminLlmProviderConfi
 export default function AdminLlmProvidersPage() {
     const {toast} = useToast();
     const [providers, setProviders] = useState<Record<string, AdminLlmProviderConfig>>({});
+    const [defaults, setDefaults] = useState<AdminLlmProviderDefaults>({});
     const [loading, setLoading] = useState<boolean>(true);
     const [loadError, setLoadError] = useState<string>("");
     const [saving, setSaving] = useState<boolean>(false);
+    const [defaultSaving, setDefaultSaving] = useState<boolean>(false);
     const [testing, setTesting] = useState<boolean>(false);
     const [deleting, setDeleting] = useState<boolean>(false);
     const [sheetOpen, setSheetOpen] = useState<boolean>(false);
@@ -110,6 +121,7 @@ export default function AdminLlmProvidersPage() {
         provider,
         config,
     })), [providers]);
+    const defaultModelOptions = useMemo<DefaultModelOption[]>(() => buildDefaultModelOptions(providers), [providers]);
 
     useEffect(() => {
         loadProviders();
@@ -121,6 +133,7 @@ export default function AdminLlmProvidersPage() {
         try {
             const data = await getAdminLlmProviders();
             setProviders(data.providers || {});
+            setDefaults(data.defaults || {});
         } catch (error) {
             const message = error instanceof Error ? error.message : "获取供应商配置失败";
             setLoadError(message);
@@ -301,6 +314,32 @@ export default function AdminLlmProvidersPage() {
         }
     };
 
+    const handleSaveDefaults = async () => {
+        if (!defaults.text || !defaults.vision) {
+            toast({
+                title: "默认模型不完整",
+                description: "请分别选择默认文本模型和默认视觉模型",
+                variant: "destructive",
+            });
+            return;
+        }
+
+        setDefaultSaving(true);
+        try {
+            await saveAdminLlmProviderDefaults(defaults);
+            toast({title: "保存成功", description: "默认文本模型和默认视觉模型已更新"});
+            await loadProviders();
+        } catch (error) {
+            toast({
+                title: "保存失败",
+                description: error instanceof Error ? error.message : "保存默认模型失败",
+                variant: "destructive",
+            });
+        } finally {
+            setDefaultSaving(false);
+        }
+    };
+
     const handleTestConnection = async () => {
         const validated = validateForm();
         if (!validated) {
@@ -343,19 +382,15 @@ export default function AdminLlmProvidersPage() {
 
     return (
         <main className="min-h-screen bg-surface-muted p-8">
-            <div className="mb-6 flex items-start justify-between gap-6">
-                <div className="min-w-0">
-                    <div className="flex items-center gap-3">
-                        <h1 className="text-xl font-semibold text-content-primary">LLM 供应商</h1>
-                        <Badge variant="secondary">全局配置</Badge>
-                    </div>
-                    <p className="mt-1 text-sm text-content-secondary">维护供应商接入、密钥状态和可用模型。</p>
-                </div>
-                <Button onClick={openCreateSheet}>
-                    <Plus className="h-4 w-4"/>
-                    添加供应商
-                </Button>
-            </div>
+            {!loading && !loadError && (
+                <DefaultModelCard
+                    defaults={defaults}
+                    options={defaultModelOptions}
+                    saving={defaultSaving}
+                    onChange={setDefaults}
+                    onSave={handleSaveDefaults}
+                />
+            )}
 
             {loading ? (
                 <ProviderSkeleton/>
@@ -371,17 +406,9 @@ export default function AdminLlmProvidersPage() {
                         </Button>
                     </AlertDescription>
                 </Alert>
-            ) : rows.length === 0 ? (
-                <div className="rounded-lg border border-dashed bg-white px-6 py-12 text-center">
-                    <div className="text-sm font-medium text-content-primary">暂无供应商配置</div>
-                    <div className="mt-1 text-sm text-content-secondary">添加一个供应商后，可在这里维护它的文本和视觉模型。</div>
-                    <Button className="mt-4" onClick={openCreateSheet}>
-                        <Plus className="h-4 w-4"/>
-                        添加供应商
-                    </Button>
-                </div>
             ) : (
                 <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                    <AddProviderCard onClick={openCreateSheet}/>
                     {rows.map(({provider, config}) => (
                         <ProviderCard
                             key={provider}
@@ -431,6 +458,102 @@ export default function AdminLlmProvidersPage() {
                 </AlertDialogContent>
             </AlertDialog>
         </main>
+    );
+}
+
+function AddProviderCard({onClick}: { onClick: () => void }) {
+    return (
+        <button
+            type="button"
+            onClick={onClick}
+            className="flex min-h-[236px] flex-col items-center justify-center rounded-lg border border-dashed border-blue-200 bg-white px-5 py-4 text-center shadow-sm transition hover:border-blue-300 hover:bg-blue-50/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+        >
+            <span className="flex h-12 w-12 items-center justify-center rounded-lg bg-blue-600 text-white shadow-sm">
+                <Plus className="h-6 w-6"/>
+            </span>
+            <span className="mt-4 text-base font-semibold text-content-primary">添加供应商</span>
+            <span className="mt-1 max-w-sm text-sm leading-6 text-content-secondary">
+                配置 API Key、Base URL 和可用的文本/视觉模型。
+            </span>
+        </button>
+    );
+}
+
+function buildDefaultModelOptions(providers: Record<string, AdminLlmProviderConfig>) {
+    return Object.entries(providers).flatMap(([provider, config]) => {
+        const providerName = getProviderDisplayName(provider, config);
+        return (config.models || [])
+            .filter(model => model.name && isSupportedModelType(model.type))
+            .map(model => ({
+                value: `${provider}#${model.name}`,
+                label: `${providerName} / ${model.name}`,
+                type: model.type,
+                billingType: model.billingType,
+            }));
+    });
+}
+
+function DefaultModelCard({
+    defaults,
+    options,
+    saving,
+    onChange,
+    onSave,
+}: {
+    defaults: AdminLlmProviderDefaults;
+    options: DefaultModelOption[];
+    saving: boolean;
+    onChange: (defaults: AdminLlmProviderDefaults) => void;
+    onSave: () => void;
+}) {
+    const textOptions = options.filter(option => option.type === "TEXT");
+    const visionOptions = options.filter(option => option.type === "VISION");
+
+    return (
+        <section className="mb-5 rounded-lg border bg-white px-5 py-4 shadow-sm">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+                <div className="grid min-w-0 flex-1 gap-4 md:grid-cols-2">
+                    <FormField label="默认文本模型">
+                        <Select value={defaults.text || ""} onValueChange={value => onChange({...defaults, text: value})}>
+                            <SelectTrigger>
+                                <SelectValue placeholder="选择默认文本模型"/>
+                            </SelectTrigger>
+                            <SelectContent>
+                                {textOptions.map(option => (
+                                    <SelectItem key={option.value} value={option.value}>
+                                        <span className="inline-flex w-full items-center gap-2">
+                                            <span className="truncate">{option.label}</span>
+                                            <BillingBadge billingType={option.billingType}/>
+                                        </span>
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </FormField>
+                    <FormField label="默认视觉模型">
+                        <Select value={defaults.vision || ""} onValueChange={value => onChange({...defaults, vision: value})}>
+                            <SelectTrigger>
+                                <SelectValue placeholder="选择默认视觉模型"/>
+                            </SelectTrigger>
+                            <SelectContent>
+                                {visionOptions.map(option => (
+                                    <SelectItem key={option.value} value={option.value}>
+                                        <span className="inline-flex w-full items-center gap-2">
+                                            <span className="truncate">{option.label}</span>
+                                            <BillingBadge billingType={option.billingType}/>
+                                        </span>
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </FormField>
+                </div>
+                <Button onClick={onSave} disabled={saving || !defaults.text || !defaults.vision} className="shrink-0">
+                    {saving ? <Loader2 className="h-4 w-4 animate-spin"/> : <Save className="h-4 w-4"/>}
+                    {saving ? "保存中..." : "保存默认模型"}
+                </Button>
+            </div>
+        </section>
     );
 }
 

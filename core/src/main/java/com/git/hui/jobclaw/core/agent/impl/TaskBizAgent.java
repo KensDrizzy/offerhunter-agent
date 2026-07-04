@@ -68,6 +68,7 @@ public class TaskBizAgent extends AbsBizAgent {
                 - `/help` - 查看帮助信息
                 - `/agents` - 查看所有可用的Agent列表
                 - `/current` - 查看当前会话绑定的Agent
+                - `/model` - 查看和切换默认模型
                 - `/agent <agentId>` - 切换到指定的Agent
                             
                 记住: 你的目标是成为用户值得信赖的伙伴,在他们需要时提供恰到好处的帮助!

@@ -130,6 +130,27 @@ public class GatherSourceService {
         });
     }
 
+    public void updateTypeAndModel(Long sourceId, Integer type, String model) {
+        if (sourceId == null) {
+            return;
+        }
+        gatherSourceRepository.findById(sourceId).ifPresent(source -> {
+            boolean changed = false;
+            if (type != null && type != 0 && (source.getType() == null || source.getType() == 0)) {
+                source.setType(type);
+                changed = true;
+            }
+            if (model != null && !model.isBlank() && !Objects.equals(source.getModel(), model)) {
+                source.setModel(model);
+                changed = true;
+            }
+            if (changed) {
+                source.setUpdateTime(new Date());
+                gatherSourceRepository.saveAndFlush(source);
+            }
+        });
+    }
+
     public void refreshResult(Long sourceId, Long taskId, GatherTaskResultBo result) {
         if (sourceId == null || result == null) {
             return;

@@ -16,6 +16,7 @@ import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.util.Pair;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 
 import java.util.List;
 
@@ -42,6 +43,7 @@ public class OcAiModelContext {
     }
 
     public ChatClient chatClient(ModelSelectReq req) {
+        req = withDefaultModel(req);
         if (req.providerModel()) {
             ModelConfig.ModelInfo modelInfo = modelProviders.getGlobalModelInfo(req.model());
             ChatModel chatModel = (ChatModel) modelProviders.getGlobalModel(req.model(), toModelType(req.type()));
@@ -62,6 +64,7 @@ public class OcAiModelContext {
     }
 
     public Pair<ChatModel, String> model(ModelSelectReq req) {
+        req = withDefaultModel(req);
         if (req.providerModel()) {
             ModelConfig.ModelInfo modelInfo = modelProviders.getGlobalModelInfo(req.model());
             ChatModel chatModel = (ChatModel) modelProviders.getGlobalModel(req.model(), toModelType(req.type()));
@@ -100,5 +103,13 @@ public class OcAiModelContext {
 
     private ModelConfig.ModelType toModelType(GatherModelTypeEnum type) {
         return type == GatherModelTypeEnum.IMAGE_MODEL ? ModelConfig.ModelType.VISION : ModelConfig.ModelType.TEXT;
+    }
+
+    private ModelSelectReq withDefaultModel(ModelSelectReq req) {
+        if (StringUtils.hasText(req.model())) {
+            return req;
+        }
+        ModelConfig.ModelType modelType = toModelType(req.type());
+        return ModelSelectReq.of(modelProviders.getDefaultModelSelection(modelType), req.type());
     }
 }

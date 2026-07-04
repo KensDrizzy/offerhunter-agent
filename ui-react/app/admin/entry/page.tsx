@@ -120,6 +120,14 @@ interface TaskColumnConfig {
 const PAGE_SIZE = 10
 const ALL_VALUE = "-1"
 const FILE_TYPE_VALUES = new Set(["4", "5", "6"])
+const FALLBACK_TASK_TYPE_OPTIONS: GlobalConfigItemValue[] = [
+  { key: "GatherTargetTypeEnum", value: "1", intro: "html文本" },
+  { key: "GatherTargetTypeEnum", value: "2", intro: "纯文本" },
+  { key: "GatherTargetTypeEnum", value: "3", intro: "http链接" },
+  { key: "GatherTargetTypeEnum", value: "4", intro: "excel文件" },
+  { key: "GatherTargetTypeEnum", value: "5", intro: "csv文件" },
+  { key: "GatherTargetTypeEnum", value: "6", intro: "图片" },
+]
 
 const DEFAULT_TASK_COLUMN_WIDTHS: Record<TaskColumnKey, number> = {
   id: 112,
@@ -269,13 +277,6 @@ function getModelOptionLabel(options: LlmModelOption[], value?: string | number 
     return `${provider} / ${modelName}`
   }
   return stringValue || "-"
-}
-
-function filterModelOptionsForTask(options: LlmModelOption[], aiType: string) {
-  if (aiType === "6") {
-    return options.filter((option) => option.type === "VISION")
-  }
-  return options.filter((option) => option.type === "TEXT" || option.type === "VISION")
 }
 
 function getTypeVisual(value?: string | number | null) {
@@ -522,7 +523,6 @@ function EntryContent({
   const requestedRunnerType = forcedRunnerType ?? searchParams.get("runnerType") ?? ""
   const taskRunnerType = requestedTab === "tasks" ? requestedRunnerType || "admin" : requestedRunnerType
   const [aiType, setAiType] = useState("")
-  const [aiModel, setAiModel] = useState("")
   const [aiInput, setAiInput] = useState("")
   const [aiLoading, setAiLoading] = useState(false)
   const [submitStatus, setSubmitStatus] = useState<SubmitStatus | null>(null)
@@ -549,8 +549,6 @@ function EntryContent({
   const [recruitmentTypeOptions, setRecruitmentTypeOptions] = useState<GlobalConfigItemValue[]>([])
   const [recruitmentTargetOptions, setRecruitmentTargetOptions] = useState<GlobalConfigItemValue[]>([])
   const [aiModelOptions, setAiModelOptions] = useState<LlmModelOption[]>([])
-  const [llmProvidersLoading, setLlmProvidersLoading] = useState(false)
-  const [llmProviderError, setLlmProviderError] = useState<string | null>(null)
   const [taskStateOptions, setTaskStateOptions] = useState<GlobalConfigItemValue[]>([])
   const [taskTypeOptions, setTaskTypeOptions] = useState<GlobalConfigItemValue[]>([])
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -559,15 +557,13 @@ function EntryContent({
 
   const isFileType = FILE_TYPE_VALUES.has(aiType)
   const selectedTypeVisual = useMemo(() => getTypeVisual(aiType), [aiType])
-  const availableAiModelOptions = useMemo(() => filterModelOptionsForTask(aiModelOptions, aiType), [aiModelOptions, aiType])
-  const selectedModelOption = aiModelOptions.find((option) => option.value === aiModel)
   const SelectedTypeIcon = selectedTypeVisual.icon
   const taskTableWidth = useMemo(
     () => TASK_TABLE_COLUMNS.reduce((total, column) => total + taskColumnWidths[column.key], 0),
     [taskColumnWidths]
   )
   const canSubmit =
-    Boolean(aiType && aiModel) &&
+    Boolean(aiType) &&
     (isFileType ? Boolean(selectedFile) : aiInput.trim().length > 0) &&
     !aiLoading
 
@@ -610,13 +606,11 @@ function EntryContent({
 
   useEffect(() => {
     let active = true
-    setLlmProvidersLoading(true)
-    setLlmProviderError(null)
 
     ensureAdminSession()
       .then(() => Promise.all([
         getConfigValue("gather", "GatherTargetTypeEnum").then((value) => {
-          if (active) setTaskTypeOptions(value)
+          if (active) setTaskTypeOptions(value.length > 0 ? value : FALLBACK_TASK_TYPE_OPTIONS)
         }),
         getConfigValue("gather", "GatherTaskStateEnum").then((value) => {
           if (active) setTaskStateOptions(value)
@@ -635,10 +629,7 @@ function EntryContent({
         }),
       ]))
       .catch((error: unknown) => {
-        if (active) setLlmProviderError(getErrorMessage(error))
-      })
-      .finally(() => {
-        if (active) setLlmProvidersLoading(false)
+        if (active) setTaskError(getErrorMessage(error))
       })
 
     return () => {
@@ -651,19 +642,6 @@ function EntryContent({
       setAiType(String(taskTypeOptions[0].value))
     }
   }, [aiType, taskTypeOptions])
-
-  useEffect(() => {
-    if (availableAiModelOptions.length === 0) {
-      if (aiModel) {
-        setAiModel("")
-      }
-      return
-    }
-
-    if (!availableAiModelOptions.some((option) => option.value === aiModel)) {
-      setAiModel(availableAiModelOptions[0].value)
-    }
-  }, [aiModel, availableAiModelOptions])
 
   useEffect(() => {
     if (selectedFile && aiType === "6" && selectedFile.type.startsWith("image/")) {
@@ -794,12 +772,9 @@ function EntryContent({
     setSubmitStatus(null)
 
     if (!canSubmit) {
-      const noModelMessage = aiType === "6"
-        ? "请先在 LLM供应商 中配置视觉模型"
-        : "请先在 LLM供应商 中配置文本模型"
       setSubmitStatus({
         tone: "error",
-        title: !aiModel ? noModelMessage : isFileType ? "请先选择要解析的文件" : "请输入要采集的职位线索",
+        title: isFileType ? "请先选择要解析的文件" : "请输入要采集的职位线索",
       })
       return
     }
@@ -809,7 +784,6 @@ function EntryContent({
       await ensureAdminSession()
       await submitAIEntry({
         content: aiInput,
-        model: aiModel,
         type: aiType,
         file: isFileType ? selectedFile : null,
       })
@@ -859,7 +833,7 @@ function EntryContent({
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <h2 className="text-base font-semibold text-content-primary">职位线索投料</h2>
-                      <p className="mt-1 text-sm text-content-tertiary">选择数据类型和模型后提交到异步采集任务。</p>
+                      <p className="mt-1 text-sm text-content-tertiary">选择数据类型后提交到异步采集任务，模型由系统自动匹配。</p>
                     </div>
                     <Button type="submit" disabled={!canSubmit} className="h-10 gap-2 bg-blue-600 px-5 hover:bg-blue-700">
                       {aiLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
@@ -869,8 +843,7 @@ function EntryContent({
                 </div>
 
                 <div className="space-y-5 p-5">
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <div className="space-y-2">
+                  <div className="max-w-md space-y-2">
                       <label className="text-sm font-medium text-content-secondary">采集类型</label>
                       <Select value={aiType} onValueChange={setAiType}>
                         <SelectTrigger className="h-11 bg-white">
@@ -884,33 +857,6 @@ function EntryContent({
                           ))}
                         </SelectContent>
                       </Select>
-                    </div>
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium text-content-secondary">模型</label>
-                      <Select value={aiModel} onValueChange={setAiModel}>
-                        <SelectTrigger className="h-11 bg-white">
-                          <SelectValue placeholder={llmProvidersLoading ? "正在加载后台模型" : "请选择后台模型"} />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {availableAiModelOptions.map((option) => (
-                            <SelectItem key={option.value} value={option.value}>
-                              <div className="flex flex-col">
-                                <span>{option.label}</span>
-                                <span className="text-xs text-content-tertiary">{option.description}</span>
-                              </div>
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      {llmProviderError && (
-                        <p className="text-xs text-rose-600">{llmProviderError}</p>
-                      )}
-                      {!llmProviderError && !llmProvidersLoading && availableAiModelOptions.length === 0 && (
-                        <p className="text-xs text-amber-600">
-                          {aiType === "6" ? "LLM供应商 中暂无视觉模型" : "LLM供应商 中暂无可用文本模型"}
-                        </p>
-                      )}
-                    </div>
                   </div>
 
                   <div className="space-y-2">
@@ -1056,12 +1002,8 @@ function EntryContent({
                       <span className="font-medium text-content-primary">{getOptionLabel(taskTypeOptions, aiType)}</span>
                     </div>
                     <div className="flex items-center justify-between gap-3 border-t border-surface-border pt-3">
-                      <span className="text-content-tertiary">模型</span>
-                      <span className="max-w-[190px] truncate font-medium text-content-primary">{getModelOptionLabel(aiModelOptions, aiModel)}</span>
-                    </div>
-                    <div className="flex items-center justify-between gap-3 border-t border-surface-border pt-3">
-                      <span className="text-content-tertiary">模型类型</span>
-                      <span className="font-medium text-content-primary">{selectedModelOption ? getModelTypeLabel(selectedModelOption.type) : "-"}</span>
+                      <span className="text-content-tertiary">模型策略</span>
+                      <span className="font-medium text-content-primary">自动匹配</span>
                     </div>
                     <div className="flex items-center justify-between gap-3 border-t border-surface-border pt-3">
                       <span className="text-content-tertiary">附件</span>
@@ -1084,10 +1026,6 @@ function EntryContent({
                     <div className="flex items-center justify-between rounded-md bg-slate-50 px-3 py-2">
                       <span className="text-content-tertiary">招聘对象</span>
                       <span className="font-medium text-content-primary">{recruitmentTargetOptions.length}</span>
-                    </div>
-                    <div className="flex items-center justify-between rounded-md bg-slate-50 px-3 py-2">
-                      <span className="text-content-tertiary">后台模型</span>
-                      <span className="font-medium text-content-primary">{aiModelOptions.length}</span>
                     </div>
                   </div>
                 </section>

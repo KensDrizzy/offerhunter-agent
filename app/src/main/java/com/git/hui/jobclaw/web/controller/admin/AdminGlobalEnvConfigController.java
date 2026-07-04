@@ -4,6 +4,8 @@ import com.git.hui.jobclaw.configs.service.GlobalEnvConfigService;
 import com.git.hui.jobclaw.configs.dao.entity.GlobalEnvConfigEntity;
 import com.git.hui.jobclaw.core.configuration.ConfigurationManager;
 import com.git.hui.jobclaw.core.preference.AiUserPreferenceProperties;
+import com.git.hui.jobclaw.core.providers.ModelConfig;
+import com.git.hui.jobclaw.core.providers.ModelProviders;
 import com.git.hui.jobclaw.web.model.req.AdminLlmProviderReq;
 import com.git.hui.jobclaw.web.model.res.AdminLlmProviderTestVo;
 import com.git.hui.jobclaw.web.model.res.AdminLlmProviderVo;
@@ -40,6 +42,13 @@ public class AdminGlobalEnvConfigController {
 
     private static final Pattern PROVIDER_PATTERN = Pattern.compile("^[A-Za-z0-9_-]+$");
     private static final String LLM_PROVIDER_PREFIX = "agent.ai.providers.";
+    private static final String DEFAULT_PREFERENCE_PREFIX = "agent.ai.preference[0].";
+    private static final String DEFAULT_USER_ID_KEY = DEFAULT_PREFERENCE_PREFIX + "user-id";
+    private static final String DEFAULT_COLLECTOR_KEY = DEFAULT_PREFERENCE_PREFIX + "collector";
+    private static final String DEFAULT_CHANNEL_PREFIX = DEFAULT_PREFERENCE_PREFIX + "channels[";
+    private static final String DEFAULT_TEXT_MODEL_KEY = "agent.ai.preference[0].models.text";
+    private static final String DEFAULT_VISION_MODEL_KEY = "agent.ai.preference[0].models.vision";
+    private static final List<String> FALLBACK_DEFAULT_CHANNELS = List.of("feishu", "dingding", "wechat-clawbot");
     private static final Set<String> RESERVED_PROVIDER_KEYS = Set.of("new", "create", "edit");
     private static final Map<String, String> DEFAULT_PROVIDER_NAMES = Map.of(
             "zhipu", "智谱",
@@ -60,6 +69,9 @@ public class AdminGlobalEnvConfigController {
     @Autowired
     private AdminLlmProviderTestService llmProviderTestService;
 
+    @Autowired
+    private ModelProviders modelProviders;
+
     @GetMapping("llm-providers")
     public AdminLlmProviderVo llmProviders() {
         AdminLlmProviderVo vo = new AdminLlmProviderVo();
@@ -69,7 +81,28 @@ public class AdminGlobalEnvConfigController {
             currentProviders.forEach((provider, config) -> providers.put(provider, toVo(provider, config, true)));
         }
         vo.setProviders(providers);
+        vo.setDefaults(defaultModelVo());
         return vo;
+    }
+
+    @PostMapping("llm-providers/defaults")
+    public boolean saveDefaultModels(@RequestBody AdminLlmProviderVo.DefaultModelVo defaults) {
+        Assert.notNull(defaults, "默认模型配置不能为空");
+        validateDefaultModel(defaults.getText(), ModelConfig.ModelType.TEXT, "默认文本模型");
+        validateDefaultModel(defaults.getVision(), ModelConfig.ModelType.VISION, "默认视觉模型");
+
+        Map<String, Object> keyValues = new LinkedHashMap<>();
+        putString(keyValues, DEFAULT_USER_ID_KEY, ModelProviders.DEFAULT_PREFERENCE);
+        putString(keyValues, DEFAULT_COLLECTOR_KEY, defaultCollector());
+        List<String> channels = defaultChannels();
+        for (int i = 0; i < channels.size(); i++) {
+            putString(keyValues, DEFAULT_CHANNEL_PREFIX + i + "]", channels.get(i));
+        }
+        putString(keyValues, DEFAULT_TEXT_MODEL_KEY, defaults.getText());
+        putString(keyValues, DEFAULT_VISION_MODEL_KEY, defaults.getVision());
+        configurationManager.updateProperties(keyValues);
+        configurationManager.autoRefreshConfig(true);
+        return true;
     }
 
     @PostMapping("llm-providers")
@@ -286,6 +319,56 @@ public class AdminGlobalEnvConfigController {
 
     private boolean isAdminModelType(String type) {
         return "TEXT".equalsIgnoreCase(type) || "VISION".equalsIgnoreCase(type);
+    }
+
+    private AdminLlmProviderVo.DefaultModelVo defaultModelVo() {
+        AdminLlmProviderVo.DefaultModelVo defaults = new AdminLlmProviderVo.DefaultModelVo();
+        defaults.setText(modelProviders.getDefaultModelSelection(ModelConfig.ModelType.TEXT));
+        defaults.setVision(modelProviders.getDefaultModelSelection(ModelConfig.ModelType.VISION));
+        return defaults;
+    }
+
+    private void validateDefaultModel(String modelSelection, ModelConfig.ModelType type, String label) {
+        Assert.hasText(modelSelection, label + "不能为空");
+        ModelConfig.ModelInfo modelInfo = modelProviders.getGlobalModelInfo(modelSelection);
+        Assert.isTrue(modelInfo.getType() == type, label + "必须选择" + ("TEXT".equals(type.name()) ? "文本" : "视觉") + "模型");
+    }
+
+    private String defaultCollector() {
+        AiUserPreferenceProperties.UserPreferenceEntry preference = currentDefaultPreference();
+        if (preference != null && preference.getCollector() != null) {
+            return preference.getCollector().name();
+        }
+        return AiUserPreferenceProperties.CollectorType.AI_BASED.name();
+    }
+
+    private List<String> defaultChannels() {
+        AiUserPreferenceProperties.UserPreferenceEntry preference = currentDefaultPreference();
+        if (preference != null && preference.getChannels() != null && !preference.getChannels().isEmpty()) {
+            return preference.getChannels();
+        }
+        return FALLBACK_DEFAULT_CHANNELS;
+    }
+
+    private AiUserPreferenceProperties.UserPreferenceEntry currentDefaultPreference() {
+        List<AiUserPreferenceProperties.UserPreferenceEntry> preferences = aiUserPreferenceProperties.getPreference();
+        if (preferences == null) {
+            return null;
+        }
+
+        AiUserPreferenceProperties.UserPreferenceEntry partialDefault = null;
+        for (AiUserPreferenceProperties.UserPreferenceEntry preference : preferences) {
+            if (preference == null) {
+                continue;
+            }
+            if (ModelProviders.DEFAULT_PREFERENCE.equals(preference.getUserId())) {
+                return preference;
+            }
+            if (preference.getUserId() == null && preference.getModels() != null) {
+                partialDefault = preference;
+            }
+        }
+        return partialDefault;
     }
 
     private void putString(Map<String, Object> keyValues, String key, String value) {

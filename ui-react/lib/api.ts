@@ -251,7 +251,7 @@ function getSubmitPath(async: boolean) {
 
 export async function submitAIEntry(params: {
   content: string;
-  model: string;
+  model?: string;
   type: string;
   file: any;
 }) {
@@ -260,7 +260,9 @@ export async function submitAIEntry(params: {
     // 传文件的方式
     const formData = new FormData();
     formData.append("file", params.file);
-    formData.append("model", params.model);
+    if (params.model) {
+      formData.append("model", params.model);
+    }
     formData.append("type", params.type);
     const ans = await api.post(getSubmitPath(async), formData, {
       headers: { "Content-Type": "multipart/form-data" },
@@ -286,7 +288,7 @@ export async function submitAIEntry(params: {
  */
 export async function submitAIAgentTaskSimple(params: {
   content: string;
-  model: string;
+  model?: string;
   type: string;
   file: any;
 }) {
@@ -295,7 +297,9 @@ export async function submitAIAgentTaskSimple(params: {
     // 传文件的方式
     const formData = new FormData();
     formData.append("file", params.file);
-    formData.append("model", "ZhiPu");
+    if (params.model) {
+      formData.append("model", params.model);
+    }
     formData.append("type", "0");
     const ans = await api.post(getSubmitPath(async), formData, {
       headers: { "Content-Type": "multipart/form-data" },
@@ -324,7 +328,7 @@ export async function submitAIAgentTaskSimple(params: {
  * @param controller AbortController实例，用于取消请求
  */
 export function submitAIAgentTask(
-  params: { content: string; model: string; type: string; file: any },
+  params: { content: string; model?: string; type: string; file: any },
   onSuccess: (taskId: string) => void,
   onError: (error: Error) => void,
   controller?: AbortController
@@ -536,7 +540,7 @@ export function connectSSEByTaskId(
  * @returns 用于关闭SSE连接的函数
  */
 export function submitAIAgentTaskSSE(
-  params: { content: string; model: string; type: string; file: any },
+  params: { content: string; model?: string; type: string; file: any },
   onMessage: (data: string) => void,
   onError: (error: Error) => void,
   onComplete?: () => void,
@@ -1149,6 +1153,12 @@ export interface AdminLlmProviderConfig extends UserProviderConfig {
 
 export interface AdminLlmProviderResponse {
   providers?: Record<string, AdminLlmProviderConfig>;
+  defaults?: AdminLlmProviderDefaults;
+}
+
+export interface AdminLlmProviderDefaults {
+  text?: string;
+  vision?: string;
 }
 
 export interface AdminLlmProviderReq {
@@ -1181,6 +1191,14 @@ export async function saveAdminLlmProvider(req: AdminLlmProviderReq): Promise<bo
     return true;
   }
   throw new Error(res.data?.msg || "保存供应商配置失败");
+}
+
+export async function saveAdminLlmProviderDefaults(defaults: AdminLlmProviderDefaults): Promise<boolean> {
+  const res = await api.post("/api/admin/env-config/llm-providers/defaults", defaults);
+  if (res.data && res.data.code === 0) {
+    return true;
+  }
+  throw new Error(res.data?.msg || "保存默认模型失败");
 }
 
 export async function testAdminLlmProvider(req: AdminLlmProviderReq): Promise<AdminLlmProviderTestResponse> {

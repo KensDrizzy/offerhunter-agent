@@ -33,7 +33,7 @@ public interface SystemCommandHandler {
      *
      * @param msg 原始消息
      * @param conversationInfo 会话信息
-     * @param command 命令字符串
+     * @param command 原始命令字符串（已去除首尾空白，保留参数大小写）
      * @param process 命令处理完成回调
      * @return true 表示命中，且正确处理了回调，false 表示未命中
      */

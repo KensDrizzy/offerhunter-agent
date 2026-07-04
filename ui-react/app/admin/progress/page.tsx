@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Check,
   CircleDashed,
@@ -18,15 +18,11 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  getAdminLlmProviders,
   devWxLogin,
   submitAIAgentTaskSSE,
-  type AdminLlmProviderConfig,
   type GlobalConfigItemValue,
-  type UserModelConfig,
 } from "@/lib/api";
 import { getConfigValue } from "@/lib/config";
 import { cn } from "@/lib/utils";
@@ -65,17 +61,6 @@ interface StoredUserInfo {
   nickname?: string;
   avatar?: string;
   timestamp?: number;
-}
-
-interface LlmModelOption {
-  value: string;
-  provider: string;
-  providerName: string;
-  modelName: string;
-  type: string;
-  billingType?: string;
-  label: string;
-  description: string;
 }
 
 interface GatherStats {
@@ -164,6 +149,15 @@ const runSummaryClass: Record<RunSummaryTone, string> = {
   failed: "border-rose-200 bg-rose-50 text-rose-700",
 };
 
+const fallbackTaskTypeLabels: Record<string, string> = {
+  "1": "html文本",
+  "2": "纯文本",
+  "3": "http链接",
+  "4": "excel文件",
+  "5": "csv文件",
+  "6": "图片",
+};
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -204,19 +198,19 @@ function getTaskType(info: unknown) {
   return info.task.type;
 }
 
+function getTaskTypeLabel(options: GlobalConfigItemValue[], value: unknown) {
+  const matchedOption = options.find(
+    (option) => String(option.value) === String(value)
+  );
+  return matchedOption?.intro || fallbackTaskTypeLabels[String(value)] || "未映射类型";
+}
+
 function formatFileSize(file: File) {
   const kb = file.size / 1024;
   if (kb < 1024) {
     return `${kb.toFixed(1)} KB`;
   }
   return `${(kb / 1024).toFixed(1)} MB`;
-}
-
-function isImageFile(file: File | null) {
-  if (!file) {
-    return false;
-  }
-  return file.type.startsWith("image/") || /\.(png|jpe?g|gif|webp)$/i.test(file.name);
 }
 
 function getStoredUserInfo(): StoredUserInfo | null {
@@ -260,55 +254,12 @@ function isLocalhost() {
   return ["localhost", "127.0.0.1", "::1"].includes(window.location.hostname);
 }
 
-function getModelTypeLabel(type?: string) {
-  if (type === "TEXT") return "文本";
-  if (type === "VISION") return "视觉";
-  return type || "-";
-}
-
-function getBillingTypeLabel(type?: string) {
-  if (type === "FREE") return "免费";
-  if (type === "PAID") return "付费";
-  return "未标注";
-}
-
-function buildLlmModelOptions(providers?: Record<string, AdminLlmProviderConfig>) {
-  if (!providers) {
-    return [];
-  }
-
-  return Object.entries(providers).flatMap(([provider, config]) => {
-    const providerName = config.displayName?.trim() || provider;
-    return (config.models || [])
-      .filter((model: UserModelConfig) => model.name && (model.type === "TEXT" || model.type === "VISION"))
-      .map((model: UserModelConfig) => {
-        const modelName = model.name.trim();
-        const value = `${provider}#${modelName}`;
-        const modelType = model.type || "TEXT";
-        return {
-          value,
-          provider,
-          providerName,
-          modelName,
-          type: modelType,
-          billingType: model.billingType,
-          label: `${providerName} / ${modelName}`,
-          description: `${provider} · ${getModelTypeLabel(modelType)} · ${getBillingTypeLabel(model.billingType)}`,
-        };
-      });
-  });
-}
-
 export default function ProgressPage() {
   // AIDEV-NOTE: AI-GENERATED UI polish
   const [currentStep, setCurrentStep] = useState(0);
   const [taskTypeOptions, setTaskTypeOptions] = useState<
     GlobalConfigItemValue[]
   >([]);
-  const [agentModelOptions, setAgentModelOptions] = useState<LlmModelOption[]>([]);
-  const [agentModel, setAgentModel] = useState("");
-  const [llmProvidersLoading, setLlmProvidersLoading] = useState(false);
-  const [llmProviderError, setLlmProviderError] = useState<string | null>(null);
   const [inputValue, setInputValue] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [runState, setRunState] = useState<RunState>(0);
@@ -363,13 +314,7 @@ export default function ProgressPage() {
     (completedCount / progressNodes.length) * 100
   );
   const isRunning = runState === 1;
-  const requiredAgentModelType = isImageFile(selectedFile) ? "VISION" : "TEXT";
-  const availableAgentModelOptions = useMemo(
-    () => agentModelOptions.filter((option) => option.type === requiredAgentModelType),
-    [agentModelOptions, requiredAgentModelType]
-  );
-  const selectedModelOption = availableAgentModelOptions.find((option) => option.value === agentModel);
-  const canSubmit = Boolean(inputValue.trim() || selectedFile) && Boolean(selectedModelOption) && !isRunning && !llmProvidersLoading;
+  const canSubmit = Boolean(inputValue.trim() || selectedFile) && !isRunning;
   const hasRunHistory = runState === 2 || logs.length > 0;
   const hasErrorLog = logs.some((log) => log.tone === "error");
   const runSummary: { tone: RunSummaryTone; label: string; description: string } = hasErrorLog
@@ -467,50 +412,6 @@ export default function ProgressPage() {
     }
   };
 
-  useEffect(() => {
-    let active = true;
-    setLlmProvidersLoading(true);
-    setLlmProviderError(null);
-
-    ensureAdminSession(true)
-      .then(() => getAdminLlmProviders())
-      .then((data) => {
-        if (active) {
-          setAgentModelOptions(buildLlmModelOptions(data.providers));
-        }
-      })
-      .catch((error: unknown) => {
-        if (active) {
-          setLlmProviderError(error instanceof Error ? error.message : "获取供应商配置失败");
-        }
-      })
-      .finally(() => {
-        if (active) {
-          setLlmProvidersLoading(false);
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (agentModelOptions.length === 0) {
-      return;
-    }
-    if (availableAgentModelOptions.length === 0) {
-      if (agentModel) {
-        setAgentModel("");
-      }
-      return;
-    }
-    const selectedExists = availableAgentModelOptions.some((option) => option.value === agentModel);
-    if (!selectedExists) {
-      setAgentModel(availableAgentModelOptions[0].value);
-    }
-  }, [agentModel, agentModelOptions.length, availableAgentModelOptions]);
-
   const parseAgentLog = (message: string): AgentLogMessage => {
     try {
       const parsed: unknown = JSON.parse(message);
@@ -530,10 +431,7 @@ export default function ProgressPage() {
   const buildStepInfo = (step: number, info: unknown) => {
     if (step === 1) {
       const taskType = getTaskType(info);
-      const matchedOption = taskTypeOptions.find(
-        (option) => String(option.value) === String(taskType)
-      );
-      return `任务分类为：${matchedOption?.intro || "未映射类型"}`;
+      return `任务分类为：${getTaskTypeLabel(taskTypeOptions, taskType)}`;
     }
     if (step === 2) {
       const stats = getGatherStats(info);
@@ -698,7 +596,6 @@ export default function ProgressPage() {
 
     try {
       const params = {
-        model: agentModel,
         type: "0",
         file: selectedFile,
         content: inputValue,
@@ -921,36 +818,8 @@ export default function ProgressPage() {
         <div className="grid items-stretch gap-5 xl:min-h-0 xl:flex-1 xl:gap-3 xl:[--progress-col:calc((100%_-_88px)_/_5)] xl:grid-cols-[calc(var(--progress-col)_+_20px)_var(--progress-col)_var(--progress-col)_var(--progress-col)_calc(var(--progress-col)_+_20px)]">
           <section className="min-h-0 rounded-lg border border-slate-200 bg-white p-6 shadow-sm xl:col-span-2 xl:overflow-y-auto">
             <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-              <div className="min-w-0 flex-1">
-                <Select
-                  value={agentModel}
-                  onValueChange={setAgentModel}
-                  disabled={isRunning || llmProvidersLoading || availableAgentModelOptions.length === 0}
-                >
-                  <SelectTrigger className="h-10 max-w-[300px] bg-white">
-                    <SelectValue placeholder={llmProvidersLoading ? "加载模型中" : "选择模型"} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {availableAgentModelOptions.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        <div className="flex flex-col">
-                          <span>{option.label}</span>
-                          <span className="text-xs text-slate-500">
-                            {option.description}
-                          </span>
-                        </div>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {llmProviderError && (
-                  <p className="mt-2 text-xs text-rose-600">{llmProviderError}</p>
-                )}
-                {!llmProviderError && !llmProvidersLoading && availableAgentModelOptions.length === 0 && (
-                  <p className="mt-2 text-xs text-amber-600">
-                    {requiredAgentModelType === "VISION" ? "暂无可用视觉模型" : "暂无可用文本模型"}
-                  </p>
-                )}
+              <div className="min-w-0 flex-1 text-sm text-slate-500">
+                模型由系统根据输入内容自动选择。
               </div>
               <div className="flex flex-wrap items-center gap-3">
                 {selectedFile && (

@@ -12,6 +12,7 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -25,7 +26,7 @@ import java.util.stream.Collectors;
 @Slf4j
 @Component
 public class ModelProviders {
-    private final static String DEFAULT_PREFERENCE = "total";
+    public final static String DEFAULT_PREFERENCE = "total";
     private static final String CURRENT_MODEL_CACHE = "currentModel";
     private final LocalCacheManager cacheManager;
 
@@ -90,6 +91,13 @@ public class ModelProviders {
         if (preference == null) {
             throw new RuntimeException("未找到用户偏好配置: " + userId);
         }
+        if (preference.getModels() == null && !DEFAULT_PREFERENCE.equals(userId)) {
+            log.info("[ModelProviders] User model preference not configured, use default preference");
+            return getModel(DEFAULT_PREFERENCE, modelType);
+        }
+        if (preference.getModels() == null) {
+            throw new RuntimeException("未配置默认模型: " + modelType);
+        }
 
         // 首先找到用户的偏好模型
         var preferModel = switch (modelType) {
@@ -113,6 +121,70 @@ public class ModelProviders {
     }
 
     /**
+     * 获取用户当前选择的模型配置，返回格式为 provider#modelName。
+     */
+    public String getModelSelection(String userId, ModelConfig.ModelType modelType) {
+        var preference = aiUserPreferenceProperties.getUserPreference(userId);
+        if (preference == null) {
+            preference = aiUserPreferenceProperties.getUserPreference(DEFAULT_PREFERENCE);
+        }
+        if (preference == null) {
+            throw new RuntimeException("未找到用户偏好配置: " + userId);
+        }
+        if (preference.getModels() == null && !DEFAULT_PREFERENCE.equals(userId)) {
+            return getModelSelection(DEFAULT_PREFERENCE, modelType);
+        }
+        if (preference.getModels() == null) {
+            throw new RuntimeException("未配置默认模型: " + modelType);
+        }
+
+        String preferModel = selectPreferenceModel(preference.getModels(), modelType);
+        if (StringUtils.isBlank(preferModel) && !DEFAULT_PREFERENCE.equals(userId)) {
+            return getModelSelection(DEFAULT_PREFERENCE, modelType);
+        }
+        if (StringUtils.isBlank(preferModel)) {
+            throw new RuntimeException("未配置默认模型: " + modelType);
+        }
+        return preferModel;
+    }
+
+    public String getDefaultModelSelection(ModelConfig.ModelType modelType) {
+        return getModelSelection(DEFAULT_PREFERENCE, modelType);
+    }
+
+    /**
+     * 列出后台全局供应商中已配置的模型，不包含 API Key。
+     */
+    public List<ModelConfig.ModelInfo> listGlobalModelInfos() {
+        List<ModelConfig.ModelInfo> models = new ArrayList<>();
+        Map<String, AiUserPreferenceProperties.ProviderConfig> providers = aiUserPreferenceProperties.getProviders();
+        if (providers == null) {
+            return models;
+        }
+        providers.forEach((provider, providerConfig) -> {
+            if (providerConfig == null || providerConfig.getModels() == null) {
+                return;
+            }
+            for (AiUserPreferenceProperties.ModelDefinition model : providerConfig.getModels()) {
+                if (model == null || model.getType() == null || StringUtils.isBlank(model.getName())) {
+                    continue;
+                }
+                models.add(ModelConfig.ModelInfo.builder()
+                        .provider(provider)
+                        .modelName(model.getName())
+                        .type(model.getType())
+                        .multimodal(model.getMultimodal())
+                        .maxTokens(model.getMaxTokens())
+                        .billingType(model.getBillingType())
+                        .inputPricePerMillionTokens(model.getInputPricePerMillionTokens())
+                        .outputPricePerMillionTokens(model.getOutputPricePerMillionTokens())
+                        .build());
+            }
+        });
+        return models;
+    }
+
+    /**
      * 直接从全局后台供应商配置中按 provider#modelName 获取模型。
      */
     public Model getGlobalModel(String modelSelection, ModelConfig.ModelType requiredType) {
@@ -126,6 +198,19 @@ public class ModelProviders {
      */
     public ModelConfig.ModelInfo getGlobalModelInfo(String modelSelection) {
         return resolveModel(modelSelection, null, true).modelInfo();
+    }
+
+    private String selectPreferenceModel(AiUserPreferenceProperties.UserModelPreference preference,
+                                         ModelConfig.ModelType modelType) {
+        return switch (modelType) {
+            case TEXT -> preference.getText();
+            case VISION -> preference.getVision();
+            case IMAGE -> preference.getImage();
+            case VIDEO -> preference.getVideo();
+            case EMBEDDING -> preference.getEmbedding();
+            case ASR -> preference.getAsr();
+            case TTS -> preference.getTts();
+        };
     }
 
     private ResolvedModel resolveModel(String modelSelection,

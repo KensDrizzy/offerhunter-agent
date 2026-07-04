@@ -83,13 +83,14 @@ public class SystemCommandDispatcher {
             return false;
         }
 
-        String normalized = message.trim().toLowerCase();
+        String command = message.trim();
+        String normalized = command.toLowerCase();
         for (SystemCommandHandler handler : handlers) {
             if (handler.supports(normalized)) {
                 log.debug("执行系统命令: {}, 处理器: {}", normalized, handler.getClass().getSimpleName());
                 try {
                     conversationInfo.setAgent("CLI-" + handler.getIntentType().getAgentId());
-                    return handler.handle(msg, conversationInfo, normalized, process);
+                    return handler.handle(msg, conversationInfo, command, process);
                 } catch (Exception e) {
                     log.error("执行系统命令失败: {}", normalized, e);
                     return false;

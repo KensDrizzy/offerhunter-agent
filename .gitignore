@@ -66,3 +66,4 @@ app/workspace/datas/jobclaw-my.mv.db
 app/workspace/datas/jobclaw-my.trace.db
 app/workspace/datas/jobclaw-my.trace.db
 /.playwright-cli
+/docs/imgs

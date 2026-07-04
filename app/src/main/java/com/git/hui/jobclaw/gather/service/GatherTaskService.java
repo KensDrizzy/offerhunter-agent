@@ -8,6 +8,8 @@ import com.git.hui.jobclaw.constants.gather.GatherRunnerTypes;
 import com.git.hui.jobclaw.constants.gather.GatherTargetTypeEnum;
 import com.git.hui.jobclaw.constants.gather.GatherTaskStateEnum;
 import com.git.hui.jobclaw.core.utils.SpringUtil;
+import com.git.hui.jobclaw.core.providers.ModelConfig;
+import com.git.hui.jobclaw.core.providers.ModelProviders;
 import com.git.hui.jobclaw.gather.convert.TaskConvert;
 import com.git.hui.jobclaw.gather.dao.entity.GatherSourceEntity;
 import com.git.hui.jobclaw.gather.dao.entity.GatherTaskEntity;
@@ -33,6 +35,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.Date;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * @author YiHui
@@ -47,11 +50,17 @@ public class GatherTaskService {
 
     private final GatherSourceService gatherSourceService;
 
+    private final ModelProviders modelProviders;
+
     @Autowired
-    public GatherTaskService(GatherTaskRepository gatherTaskRepository, LocalStorageHelper localStorageHelper, GatherSourceService gatherSourceService) {
+    public GatherTaskService(GatherTaskRepository gatherTaskRepository,
+                             LocalStorageHelper localStorageHelper,
+                             GatherSourceService gatherSourceService,
+                             ModelProviders modelProviders) {
         this.gatherTaskRepository = gatherTaskRepository;
         this.localStorageHelper = localStorageHelper;
         this.gatherSourceService = gatherSourceService;
+        this.modelProviders = modelProviders;
     }
 
 
@@ -87,8 +96,9 @@ public class GatherTaskService {
 
         String persistedContent = file != null ? file : taskBo.content();
         String runnerType = GatherRunnerTypes.normalize(taskBo.runnerType());
-        GatherSourceEntity source = gatherSourceService.resolveSource(taskBo.type().getValue(), taskBo.model(), persistedContent, runnerType);
-        GatherTaskEntity taskEntity = buildTask(taskBo.type().getValue(), taskBo.model(), persistedContent, source, runnerType);
+        String model = resolveDefaultModel(taskBo.type(), taskBo.model());
+        GatherSourceEntity source = gatherSourceService.resolveSource(taskBo.type().getValue(), model, persistedContent, runnerType);
+        GatherTaskEntity taskEntity = buildTask(taskBo.type().getValue(), model, persistedContent, source, runnerType);
         gatherTaskRepository.saveAndFlush(taskEntity);
         gatherSourceService.attachTask(source.getId(), taskEntity.getId());
 
@@ -162,14 +172,30 @@ public class GatherTaskService {
         tasks.setState(GatherTaskStateEnum.PROCESSING.getValue());
         // 处理次数+1
         tasks.setCnt(tasks.getCnt() + 1);
+        GatherTargetTypeEnum targetType = IntBaseEnum.getEnumByCode(GatherTargetTypeEnum.class, tasks.getType());
+        String model = resolveDefaultModel(targetType, tasks.getModel());
+        if (!Objects.equals(tasks.getModel(), model)) {
+            tasks.setModel(model);
+        }
         tasks.setProcessTime(new Date());
         tasks.setUpdateTime(new Date());
         gatherTaskRepository.saveAndFlush(tasks);
-        gatherSourceService.updateTypeIfUnknown(tasks.getSourceId(), tasks.getType());
+        gatherSourceService.updateTypeAndModel(tasks.getSourceId(), tasks.getType(), model);
 
         // 发送任务状态变更消息
         SpringUtil.getContext().publishEvent(new TaskChangeListener(this, tasks.getId(), GatherTaskStateEnum.PROCESSING));
-        return new GatherTaskProcessBo(tasks.getId(), IntBaseEnum.getEnumByCode(GatherTargetTypeEnum.class, tasks.getType()), tasks.getModel(), tasks.getContent(), tasks.getSourceId(), tasks.getSourceVersion(), tasks.getRunnerType());
+        return new GatherTaskProcessBo(tasks.getId(), targetType, model, tasks.getContent(), tasks.getSourceId(), tasks.getSourceVersion(), tasks.getRunnerType());
+    }
+
+    private String resolveDefaultModel(GatherTargetTypeEnum type, String model) {
+        if (model != null && !model.isBlank()) {
+            return model;
+        }
+        if (type == null) {
+            return model;
+        }
+        ModelConfig.ModelType modelType = type == GatherTargetTypeEnum.IMAGE ? ModelConfig.ModelType.VISION : ModelConfig.ModelType.TEXT;
+        return modelProviders.getDefaultModelSelection(modelType);
     }
 
     /**
