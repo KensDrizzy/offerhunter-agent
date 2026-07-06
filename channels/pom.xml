@@ -24,6 +24,7 @@
         <module>wechat-clawbot</module>
         <module>dingding</module>
         <module>feishu</module>
+        <module>jobclaw-websocket</module>
     </modules>
 
 </project>

@@ -45,7 +45,8 @@ public class ChannelConfig {
     public enum ChannelEnum {
         DING_DING("dingding"),
         FEI_SHU("feishu"),
-        WEXIN_CLAW_BOT("wechat-clawbot");
+        WEXIN_CLAW_BOT("wechat-clawbot"),
+        WEBSOCKET("websocket");
 
         private String channel;
 
