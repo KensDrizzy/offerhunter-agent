@@ -120,6 +120,9 @@ agent:
       enabled: ${AGENT_CHANNEL_FEISHU_ENABLED:true}
       accounts:
         2: !!seq [ ]
+    websocket:
+      enabled: ${AGENT_CHANNEL_WEBSOCKET_ENABLED:true}
+      allowed-origins: ${AGENT_CHANNEL_WEBSOCKET_ALLOWED_ORIGINS:*}
   tools:
     plan-notebook:
       enabled: ${AGENT_TOOL_PLAN_NOTEBOOK_ENABLED:true}

@@ -25,6 +25,7 @@ import { useToast } from "@/hooks/use-toast";
 import { getConfigValue } from "@/lib/config";
 import { getWxSseUrl, postWxCallback, GlobalConfigItemValue, getUserDetail, devWxLogin } from "@/lib/api";
 import { useSSE } from "@/hooks/useSSE";
+import { FloatingChatButton } from "@/components/chat/FloatingChatButton";
 
 const adminDomains = [
   { label: "Agent作业台", href: "/admin/progress", paths: ["/admin/progress"] },
@@ -463,6 +464,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           </div>
         </footer>
       )}
+
+      {/* 悬浮对话按钮 */}
+      <FloatingChatButton />
     </div>
   );
 }

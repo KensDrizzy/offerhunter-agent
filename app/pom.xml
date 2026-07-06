@@ -36,6 +36,11 @@
             <artifactId>feishu</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <dependency>
+            <groupId>com.git.hui.jobclaw.channels</groupId>
+            <artifactId>jobclaw-websocket</artifactId>
+            <version>${project.version}</version>
+        </dependency>
 
         <!--  providers  -->
         <dependency>
