@@ -99,6 +99,25 @@ cp .env.example .env
 ./mvnw -Ptest -pl app spring-boot:run
 ```
 
+如果启动时报本地模块找不到，例如：
+
+```text
+Could not resolve dependencies for project com.git.hui.jobclaw:app
+com.git.hui.jobclaw.channels:jobclaw-websocket:jar:0.0.1-SNAPSHOT was not found
+```
+
+这通常不是 MySQL 或 `.env` 配置问题，而是 `-pl app` 只启动 `app` 模块，不会自动把 `channels/`、`core/`、`agents/` 等 sibling 模块安装到本地 Maven 仓库。先在项目根目录执行一次：
+
+```bash
+./mvnw -U -Ptest -DskipTests install
+```
+
+然后再执行：
+
+```bash
+./mvnw -Ptest -pl app spring-boot:run
+```
+
 MySQL 配置要点：
 
 - Maven profile：`test`
