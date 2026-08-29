@@ -28,7 +28,7 @@ public class ZhiPuOcChatModel extends AbsOcChatModelApi {
     private final ChatClient chatClient;
     private ChatClient imgClient;
 
-    @Value("${spring.ai.zhipuai.multi-mode:GLM-4V-Flash}")
+    @Value("${spring.ai.zhipuai.multi-mode:glm-4.6v-flash}")
     private String imgSigModel;
 
     public ZhiPuOcChatModel(ZhiPuAiChatModel zhiPuAiChatModel, List<McpAsyncClient> mcpClients) {

@@ -119,6 +119,29 @@ Maven Profile：`dev`（默认，H2）、`test`（MySQL + Liquibase）、`prod`�
 
 本地覆盖配置：`application-private.yml`（已加入 .gitignore，自动导入）。
 
+## 当前模型版本（2026 年 7 月）
+
+写文章、文档和注释时引用模型名称，必须使用当前版本，不能用旧版本号。
+
+### 各供应商最新主力模型
+
+- **Anthropic**：Opus 5（Claude 3 / Claude 3.5 已过时）
+- **OpenAI**：GPT-5.6（GPT-4o / GPT-4 已过时）
+- **智谱**：旗舰 glm-5.2（文本）/ glm-5v-turbo（视觉）；免费推荐 glm-4.7-flash（文本）/ glm-4.6v-flash（视觉）。GLM-4-Flash / GLM-4V-Flash 已过时
+- **DeepSeek**：DeepSeek V4 Pro（旗舰）/ DeepSeek V4 Flash（轻量），纯文本模型，不支持多模态
+- **通义千问（阿里）**：最新一代 Qwen 3.7 系列——旗舰 qwen3.7-max、均衡 qwen3.7-plus、轻量 qwen3.7-flash；多模态推荐 qwen3.5-omni-flash。百炼（bailian.console.aliyun.com）是阿里的 MaaS 平台，不是模型品牌；模型品牌是通义千问（Qwen）。Spring AI 配置键 `spring.ai.dashscope` 对应百炼平台的 SDK（DashScope）
+
+### 本项目配置的模型
+
+- 智谱文本：`glm-4.7-flash`（免费，200K 上下文）
+- 智谱视觉：`glm-4.6v-flash`（免费，128K 上下文，支持图片/视频/文件）
+- 通义千问文本：`qwen-plus`（传统别名，指向 Qwen 2.5 时代模型，推荐升级到 `qwen3.7-plus`）
+- 通义千问多模态：`qwen-omni-turbo`（已停止更新，推荐升级到 `qwen3.5-omni-flash`）
+
+### 文章引用规则
+
+正文中泛指"当前主流模型"时，必须用上面的最新版本号。引用项目配置中的具体模型名时如实写。
+
 ## 编码规范
 
 ### 后端（Java）

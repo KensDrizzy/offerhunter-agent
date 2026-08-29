@@ -5,7 +5,7 @@ spring:
       api-key: ${zhipuai-api-key}
       chat:
         options:
-          model: GLM-4-Flash
+          model: glm-4.7-flash
     spark:
       # https://console.xfyun.cn/services/cbm
       # api-key 使用你自己申请的进行替换；如果为了安全考虑，可以通过启动参数进行设置
@@ -25,10 +25,10 @@ spring:
       # https://bailian.console.aliyun.com/tab=model#/api-key
       api-key: ${dashscope-api-key}
       # 多模态的图片推理模型
-      multi-model: qwen-omni-turbo
+      multi-model: qwen3.5-omni-flash
       chat:
         options:
-          model: qwen-plus
+          model: qwen3.7-plus
 
 logging:
   level:
