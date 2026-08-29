@@ -10,6 +10,14 @@ const api = axios.create({
   timeout: 360000,
 });
 
+export interface LlmOverview { calls:number; successRate:number; averageDurationMs:number; totalTokens:number; estimatedCost:number }
+export interface LlmCall { id:string; jobClawUserId?:string; nickName?:string; channel?:string; agent?:string; operation:string; mode:string; outcome:string; durationMs:number; requestCount:number; inputTokens?:number; outputTokens?:number; totalTokens?:number; estimatedCost?:number; createTime:string }
+export interface LlmRequest { id:string; invocationId:string; channel?:string; provider?:string; model?:string; modelType?:string; outcome:string; durationMs:number; inputTokens?:number; outputTokens?:number; totalTokens?:number; estimatedCost?:number; promptSample?:string; responseSample?:string; createTime:string }
+export interface LlmCallDetail { invocation:LlmCall; requests:LlmRequest[] }
+export async function fetchLlmOverview(admin:boolean):Promise<LlmOverview>{const r=await api.get(admin?"/api/admin/llm-monitor/overview":"/api/user/llm-usage/overview");if(r.data?.code===0)return r.data.data;throw new Error(r.data?.msg||"获取模型用量失败")}
+export async function fetchLlmCalls(admin:boolean,page=1,size=20):Promise<{list:LlmCall[];total:number;page:number;size:number;hasMore:boolean}>{const r=await api.get(admin?"/api/admin/llm-monitor/calls":"/api/user/llm-usage/calls",{params:{page,size}});if(r.data?.code===0)return r.data.data;throw new Error(r.data?.msg||"获取模型调用明细失败")}
+export async function fetchLlmCallDetail(admin:boolean,id:string):Promise<LlmCallDetail>{const r=await api.get(admin?"/api/admin/llm-monitor/calls/"+id:"/api/user/llm-usage/calls/"+id);if(r.data?.code===0)return r.data.data;throw new Error(r.data?.msg||"获取模型调用详情失败")}
+
 // 全局请求拦截器，自动带上 X-OC-TOKEN
 api.interceptors.request.use((config) => {
   if (typeof window !== "undefined") {
@@ -22,18 +30,19 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// 响应拦截器，处理302重定向
+// 响应拦截器，处理登录态失效
 api.interceptors.response.use(
   (response) => {
-    console.log("响应拦截器", response);
     if (response.data.code == 100403003) {
+      const message = isBlankErrorMessage(response.data.msg)
+        ? "未登录或登录已过期，请重新登录"
+        : response.data.msg;
       // 清除本地缓存的登录信息
       if (typeof window !== "undefined") {
         localStorage.removeItem("oc-token");
         localStorage.removeItem("oc-user");
-        window.location.href = "/";
       }
-      return Promise.reject("未登录");
+      return Promise.reject(new Error(message));
     }
     return response;
   },
@@ -44,12 +53,69 @@ api.interceptors.response.use(
       error.response.data.code === 100403003
     ) {
       if (typeof window !== "undefined") {
-        window.location.href = "/";
+        localStorage.removeItem("oc-token");
+        localStorage.removeItem("oc-user");
       }
     }
     return Promise.reject(error);
   }
 );
+
+interface ApiResponse<T> {
+  code?: number;
+  msg?: string;
+  message?: string;
+  data?: T;
+}
+
+function isBlankErrorMessage(message?: string) {
+  return !message || message.trim() === "" || message.trim() === "???";
+}
+
+function getApiResponseMessage(data: unknown) {
+  if (!data || typeof data !== "object") {
+    return undefined;
+  }
+
+  const record = data as Record<string, unknown>;
+  const message = record.msg ?? record.message;
+  if (typeof message === "string" && !isBlankErrorMessage(message)) {
+    return message;
+  }
+
+  if (record.code !== undefined && record.code !== 0) {
+    return `后端返回异常(code=${String(record.code)})`;
+  }
+
+  return undefined;
+}
+
+function getRequestErrorMessage(error: unknown, fallback: string) {
+  if (axios.isAxiosError(error)) {
+    const responseMessage = getApiResponseMessage(error.response?.data);
+    if (responseMessage) {
+      return responseMessage;
+    }
+    if (error.response?.status === 403) {
+      return "无权限或登录态已失效，请使用管理员账号登录";
+    }
+    if (error.response?.status === 401) {
+      return "登录态已失效，请重新登录";
+    }
+    if (error.response?.status) {
+      return `HTTP ${error.response.status}`;
+    }
+    if (!isBlankErrorMessage(error.message)) {
+      return error.message;
+    }
+    return fallback;
+  }
+
+  if (error instanceof Error && !isBlankErrorMessage(error.message)) {
+    return error.message;
+  }
+  return fallback;
+}
 
 /**
  * 获取微信扫码登录 SSE 订阅 URL
@@ -69,7 +135,30 @@ export async function postWxCallback(xml: string): Promise<void> {
   });
 }
 
+export interface DevLoginUser {
+  userId: number;
+  displayName?: string;
+  avatar?: string;
+  role: number;
+}
+
+export interface DevLoginResponse {
+  token: string;
+  user: DevLoginUser;
+}
+
+export async function devWxLogin(type: "user" | "admin"): Promise<DevLoginResponse> {
+  const res = await api.get("/api/wx/dev/login", { params: { type } });
+  if (res.data && res.data.code === 0) {
+    return res.data.data;
+  }
+  throw new Error(res.data?.msg || "本地登录失败");
+}
+
 export interface JobListQuery {
+  sourceId?: number;
+  sourceTaskId?: number;
+  runnerType?: string;
   companyName?: string;
   companyType?: string;
   jobLocation?: string;
@@ -139,7 +228,6 @@ export async function submitOcEntry(params: any) {
 }
 
 export async function updateOcState(params: { id: number; state: number }) {
-  console.log("这里啦");
   const res = await api.get(
     `/api/admin/oc/updateState?id=${params.id}&state=${params.state}`
   );
@@ -163,7 +251,7 @@ function getSubmitPath(async: boolean) {
 
 export async function submitAIEntry(params: {
   content: string;
-  model: string;
+  model?: string;
   type: string;
   file: any;
 }) {
@@ -172,7 +260,9 @@ export async function submitAIEntry(params: {
     // 传文件的方式
     const formData = new FormData();
     formData.append("file", params.file);
-    formData.append("model", params.model);
+    if (params.model) {
+      formData.append("model", params.model);
+    }
     formData.append("type", params.type);
     const ans = await api.post(getSubmitPath(async), formData, {
       headers: { "Content-Type": "multipart/form-data" },
@@ -198,7 +288,7 @@ export async function submitAIEntry(params: {
  */
 export async function submitAIAgentTaskSimple(params: {
   content: string;
-  model: string;
+  model?: string;
   type: string;
   file: any;
 }) {
@@ -207,7 +297,9 @@ export async function submitAIAgentTaskSimple(params: {
     // 传文件的方式
     const formData = new FormData();
     formData.append("file", params.file);
-    formData.append("model", "ZhiPu");
+    if (params.model) {
+      formData.append("model", params.model);
+    }
     formData.append("type", "0");
     const ans = await api.post(getSubmitPath(async), formData, {
       headers: { "Content-Type": "multipart/form-data" },
@@ -236,16 +328,16 @@ export async function submitAIAgentTaskSimple(params: {
  * @param controller AbortController实例，用于取消请求
  */
 export function submitAIAgentTask(
-  params: { content: string; model: string; type: string; file: any },
+  params: { content: string; model?: string; type: string; file: any },
   onSuccess: (taskId: string) => void,
   onError: (error: Error) => void,
   controller?: AbortController
 ) {
   // 用于文件上传的表单数据
   const formData = new FormData();
-  Object.keys(params).forEach((key) => {
-    if (params[key] !== undefined && params[key] !== null) {
-      formData.append(key, params[key]);
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null) {
+      formData.append(key, value);
     }
   });
 
@@ -263,15 +355,19 @@ export function submitAIAgentTask(
   // 发送请求
   api(config)
     .then((response) => {
-      if (!response?.data?.data) {
+      const result = response?.data as ApiResponse<string | number> | undefined;
+      if (!result || result.code !== 0) {
+        throw new Error(getApiResponseMessage(result) || "提交任务失败");
+      }
+      if (result.data === undefined || result.data === null || result.data === "") {
         throw new Error("未能获取有效的任务ID");
       }
-      onSuccess(response.data.data);
+      onSuccess(String(result.data));
     })
     .catch((error) => {
       if (!controller?.signal.aborted) {
         console.error("提交任务失败:", error);
-        onError(new Error(`提交任务失败: ${error.message}`));
+        onError(new Error(`提交任务失败: ${getRequestErrorMessage(error, "请求异常")}`));
       }
     });
 }
@@ -314,7 +410,16 @@ export function connectSSEByTaskId(
       });
 
       if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+        let message = `HTTP error! status: ${response.status}`;
+        try {
+          const data: unknown = await response.json();
+          message = getApiResponseMessage(data) || message;
+        } catch {
+          if (response.status === 403) {
+            message = "无权限或登录态已失效，请使用管理员账号登录";
+          }
+        }
+        throw new Error(message);
       }
 
       if (!response.body) {
@@ -325,13 +430,15 @@ export function connectSSEByTaskId(
       const decoder = new TextDecoder("utf-8");
       let buffer = "";
 
-      // 读取流数据
       while (!isClosed) {
         const { done, value } = await reader.read();
         if (done) {
+          const tail = decoder.decode();
+          if (tail) {
+            buffer += tail;
+          }
           if (buffer) {
-            // 处理剩余的缓冲区数据
-            processMessage(buffer);
+            buffer = processBuffer(buffer, true);
           }
           if (onComplete && !isClosed) {
             onComplete();
@@ -341,9 +448,8 @@ export function connectSSEByTaskId(
         }
 
         const directResponse = decoder.decode(value, { stream: true });
-        processBuffer(directResponse);
-        // buffer += directResponse;
-        // processBuffer(buffer);
+        buffer += directResponse;
+        buffer = processBuffer(buffer);
       }
     } catch (error) {
       if (
@@ -363,42 +469,32 @@ export function connectSSEByTaskId(
     }
   }
 
-  // 处理缓冲区数据，识别以data:开头的行作为新数据
-  function processBuffer(buffer: string) {
-    // 按换行符分割所有行
-    const lines = buffer.split("\n");
+  function processBuffer(nextBuffer: string, flush = false) {
+    const normalized = nextBuffer.replace(/\r\n/g, "\n");
+    const events = normalized.split(/\n\n+/);
+    const remainder = flush ? "" : events.pop() ?? "";
 
-    let currentMessage = "";
-
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i].trim();
-
-      // 如果行为空，则放在当前消息中
-      if (line === "") {
-        currentMessage += line;
-        continue;
-      }
-
-      // 检查是否以data:开头
-      if (line.startsWith("data:")) {
-        // 如果已有未处理的消息，先处理它
-        if (currentMessage) {
-          processMessage(currentMessage);
-        }
-        // 提取data:后面的内容
-        currentMessage = line.substring(5).trim(); // 5 是 "data:" 的长度
-      } else if (currentMessage) {
-        // 如果不是以data:开头，但已有当前消息，将其添加到当前消息
-        currentMessage += "\n" + line;
-      } else {
-        // 如果没有当前消息，但行不为空，直接处理它（兼容原有格式）
-        processMessage(line);
-      }
+    events.forEach(processEvent);
+    if (flush && remainder.trim()) {
+      processEvent(remainder);
     }
+    return remainder;
+  }
 
-    // 处理最后一条消息（如果有）
-    if (currentMessage) {
-      processMessage(currentMessage);
+  function processEvent(event: string) {
+    const dataLines: string[] = [];
+    event.split("\n").forEach((rawLine) => {
+      const line = rawLine.trimEnd();
+      if (line.startsWith("data:")) {
+        dataLines.push(line.slice(5).trimStart());
+      } else if (line.trim() && !line.startsWith(":")) {
+        dataLines.push(line.trim());
+      }
+    });
+
+    const data = dataLines.join("\n").trim();
+    if (data) {
+      processMessage(data);
     }
   }
 
@@ -406,10 +502,8 @@ export function connectSSEByTaskId(
   function processMessage(data: string) {
     if (isClosed) return;
     try {
-      // console.log('接收到SSE消息:', data);
       onMessage(data);
     } catch (error) {
-      // console.error('处理SSE消息时出错:', error);
       onError(
         new Error(
           `处理SSE消息时出错: ${
@@ -428,7 +522,6 @@ export function connectSSEByTaskId(
       controller.abort();
       controller = null;
     }
-    console.log("SSE连接已关闭");
   }
 
   // 启动fetch请求
@@ -447,7 +540,7 @@ export function connectSSEByTaskId(
  * @returns 用于关闭SSE连接的函数
  */
 export function submitAIAgentTaskSSE(
-  params: { content: string; model: string; type: string; file: any },
+  params: { content: string; model?: string; type: string; file: any },
   onMessage: (data: string) => void,
   onError: (error: Error) => void,
   onComplete?: () => void,
@@ -459,7 +552,6 @@ export function submitAIAgentTaskSSE(
   submitAIAgentTask(
     params,
     (taskId) => {
-      console.log("成功获取任务ID:", taskId);
       // 使用taskId建立SSE连接
       closeSSE = connectSSEByTaskId(taskId, onMessage, onError, onComplete);
     },
@@ -479,6 +571,8 @@ export interface TaskListQuery {
   page?: number;
   size?: number;
   taskId?: number;
+  sourceId?: number;
+  runnerType?: string;
   model?: string;
   type?: number;
   state?: number;
@@ -488,6 +582,9 @@ export interface TaskListItem {
   taskId: number;
   type: number;
   model: string;
+  sourceId?: number;
+  sourceVersion?: number;
+  runnerType?: string;
   state: number;
   content: string;
   cnt: number;
@@ -525,9 +622,81 @@ export async function reRunTask(taskId: number): Promise<boolean> {
   throw new Error(res.data?.msg || "重跑任务失败");
 }
 
+export interface GatherSourceListQuery {
+  page?: number;
+  size?: number;
+  sourceId?: number;
+  type?: number;
+  ownerType?: string;
+  status?: string;
+  keyword?: string;
+}
+
+export interface GatherSourceItem {
+  sourceId: number;
+  type: number;
+  title: string;
+  content: string;
+  sourceHash: string;
+  contentHash: string;
+  version: number;
+  model: string;
+  ownerType: string;
+  runnerMode: string;
+  status: string;
+  lastTaskId?: number;
+  lastResultSummary?: string;
+  lastInsertCount: number;
+  lastUpdateCount: number;
+  lastUnchangedCount: number;
+  lastFailedCount: number;
+  lastSuccessTime?: number;
+  consecutiveFailCount: number;
+  createTime: number;
+  updateTime: number;
+}
+
+export interface GatherSourceListResponse {
+  list: GatherSourceItem[];
+  hasMore: boolean;
+  page: number;
+  size: number;
+  total: number;
+}
+
+export async function fetchGatherSourceList(
+  params: GatherSourceListQuery
+): Promise<GatherSourceListResponse> {
+  const res = await api.get("/api/admin/gather/source/list", { params });
+  if (res.data && res.data.code === 0) {
+    return res.data.data;
+  }
+  throw new Error(res.data?.msg || "获取采集源列表失败");
+}
+
+export async function fetchGatherSourceDetail(sourceId: number): Promise<GatherSourceItem> {
+  const res = await api.get("/api/admin/gather/source/detail", { params: { sourceId } });
+  if (res.data && res.data.code === 0) {
+    return res.data.data;
+  }
+  throw new Error(res.data?.msg || "获取采集源详情失败");
+}
+
+export async function reRunGatherSource(sourceId: number): Promise<number> {
+  const res = await api.get("/api/admin/gather/source/reRun", { params: { sourceId } });
+  if (res.data && res.data.code === 0) {
+    return Number(res.data.data);
+  }
+  throw new Error(res.data?.msg || "重新采集失败");
+}
+
 export interface DraftListQuery {
   page?: number;
   size?: number;
+  draftIds?: string;
+  sourceId?: number;
+  sourceTaskId?: number;
+  runnerType?: string;
   companyName?: string;
   companyType?: string;
   jobLocation?: string;
@@ -558,6 +727,9 @@ export interface DraftItem {
   remarks: string;
   state: number;
   toProcess: number;
+  sourceId?: number;
+  sourceTaskId?: number;
+  runnerType?: string;
   createTime: string;
   updateTime: string;
 }
@@ -775,11 +947,13 @@ export async function deleteDict(id: number): Promise<boolean> {
 // ---------------- 个人用户相关
 
 export interface UserSaveReq {
-  userId: number;
-  displayName: string;
-  avatar: string;
-  email: string;
-  intro: string;
+  userId?: number;
+  displayName?: string;
+  avatar?: string;
+  email?: string;
+  intro?: string;
+  dingDingId?: string;
+  feiShuId?: string;
 }
 
 export async function execLogout() {
@@ -796,6 +970,251 @@ export async function getUserDetail() {
     return res.data.data;
   }
   throw new Error(res.data?.msg || "获取用户信息失败");
+}
+
+export interface UserModelConfig {
+  name: string;
+  type: string;
+  multimodal?: boolean;
+  billingType?: "FREE" | "PAID" | string;
+}
+
+export interface UserProviderConfig {
+  provider?: string;
+  displayName?: string;
+  apiKey?: string;
+  apiStyle?: string;
+  baseUrl?: string;
+  completionsPath?: string;
+  embeddingsPath?: string;
+  imagesPath?: string;
+  speechPath?: string;
+  transcriptionPath?: string;
+  models?: UserModelConfig[];
+}
+
+export interface UserPreferenceModels {
+  vision?: string;
+  text?: string;
+  image?: string;
+  video?: string;
+  embedding?: string;
+  asr?: string;
+  tts?: string;
+}
+
+export interface UserPreference {
+  collector?: string;
+  channels?: string[];
+  models?: UserPreferenceModels;
+  providers?: Record<string, UserProviderConfig>;
+}
+
+export interface UpdateProviderReq {
+  provider: string;
+  apiKey?: string;
+  apiStyle?: string;
+  baseUrl?: string;
+  completionsPath?: string;
+  embeddingsPath?: string;
+  imagesPath?: string;
+  speechPath?: string;
+  transcriptionPath?: string;
+}
+
+export interface UpdateModelReq {
+  name: string;
+  type: string;
+  multimodal?: boolean;
+}
+
+export interface UpdateUserPreferenceReq {
+  collector?: string;
+  channels?: string[];
+  models?: UserPreferenceModels;
+  provider?: UpdateProviderReq;
+  deleteProvider?: boolean;
+  model?: UpdateModelReq;
+  deleteModel?: boolean;
+}
+
+export async function getUserPreference(): Promise<UserPreference> {
+  const res = await api.get("/api/user/preference");
+  if (res.data && res.data.code === 0) {
+    return res.data.data;
+  }
+  throw new Error(res.data?.msg || "获取用户偏好配置失败");
+}
+
+export async function updateUserPreference(req: UpdateUserPreferenceReq): Promise<boolean> {
+  const res = await api.post("/api/user/preference/update", req);
+  if (res.data && res.data.code === 0) {
+    return true;
+  }
+  throw new Error(res.data?.msg || "更新用户偏好配置失败");
+}
+
+export interface WxClawbotAccount {
+  userId: string;
+  appId?: string;
+  appSecret?: string;
+  mode?: string;
+  state?: string;
+}
+
+export interface BindWxClawbotReq {
+  wxClawbotUserId: string;
+  appId: string;
+  appSecret: string;
+}
+
+export interface AiProviderConfig {
+  providerName: string;
+  apiKey: string;
+  baseUrl?: string;
+  visionModel?: string;
+  textModel?: string;
+}
+
+export interface UserModelEntry {
+  preference?: UserPreference & {
+    vision?: string;
+    text?: string;
+  };
+}
+
+export async function getWxClawbotAccounts(): Promise<WxClawbotAccount[]> {
+  const accounts = await fetchWeChatList();
+  return accounts.map((account) => ({
+    userId: account.userId || "",
+    appId: account.appId,
+    appSecret: account.appSecret,
+    mode: account.mode,
+    state: account.state,
+  }));
+}
+
+export async function bindWxClawbot(req: BindWxClawbotReq): Promise<boolean> {
+  const res = await api.post("/api/wechat/clawbot/bind", req);
+  if (res.data && res.data.code === 0) {
+    return true;
+  }
+  throw new Error(res.data?.msg || "绑定微信 ClawBot 失败");
+}
+
+export async function unbindWxClawbot(userId: string): Promise<boolean> {
+  const res = await api.post("/api/wechat/clawbot/unbind", { userId });
+  if (res.data && res.data.code === 0) {
+    return true;
+  }
+  throw new Error(res.data?.msg || "解绑微信 ClawBot 失败");
+}
+
+export async function getUserAiProvider(): Promise<UserModelEntry> {
+  const preference = await getUserPreference();
+  return {
+    preference: {
+      ...preference,
+      vision: preference.models?.vision,
+      text: preference.models?.text,
+    },
+  };
+}
+
+export async function saveAiProvider(config: AiProviderConfig): Promise<boolean> {
+  const provider: UpdateProviderReq = {
+    provider: config.providerName,
+    apiKey: config.apiKey,
+    apiStyle: config.providerName,
+    baseUrl: config.baseUrl,
+  };
+  const modelName = config.textModel || config.visionModel;
+  const model = modelName ? { name: modelName, type: config.textModel ? "TEXT" : "VISION", multimodal: Boolean(config.visionModel) } : undefined;
+  return updateUserPreference({
+    provider,
+    model,
+    models: {
+      text: config.textModel ? `${config.providerName}#${config.textModel}` : undefined,
+      vision: config.visionModel ? `${config.providerName}#${config.visionModel}` : undefined,
+    },
+  });
+}
+
+export async function deleteAiProvider(providerName: string): Promise<boolean> {
+  return updateUserPreference({
+    provider: { provider: providerName },
+    deleteProvider: true,
+  });
+}
+
+export interface AdminLlmProviderConfig extends UserProviderConfig {
+  provider?: string;
+}
+
+export interface AdminLlmProviderResponse {
+  providers?: Record<string, AdminLlmProviderConfig>;
+  defaults?: AdminLlmProviderDefaults;
+}
+
+export interface AdminLlmProviderDefaults {
+  text?: string;
+  vision?: string;
+}
+
+export interface AdminLlmProviderReq {
+  provider?: string;
+  originalProvider?: string;
+  config: AdminLlmProviderConfig;
+}
+
+export interface AdminLlmProviderTestResponse {
+  success: boolean;
+  status?: "success" | "warning" | "error";
+  message: string;
+  provider?: string;
+  apiStyle?: string;
+  model?: string;
+  elapsedMs?: number;
+}
+
+export async function getAdminLlmProviders(): Promise<AdminLlmProviderResponse> {
+  const res = await api.get("/api/admin/env-config/llm-providers");
+  if (res.data && res.data.code === 0) {
+    return res.data.data;
+  }
+  throw new Error(res.data?.msg || "获取供应商配置失败");
+}
+
+export async function saveAdminLlmProvider(req: AdminLlmProviderReq): Promise<boolean> {
+  const res = await api.post("/api/admin/env-config/llm-providers", req);
+  if (res.data && res.data.code === 0) {
+    return true;
+  }
+  throw new Error(res.data?.msg || "保存供应商配置失败");
+}
+
+export async function saveAdminLlmProviderDefaults(defaults: AdminLlmProviderDefaults): Promise<boolean> {
+  const res = await api.post("/api/admin/env-config/llm-providers/defaults", defaults);
+  if (res.data && res.data.code === 0) {
+    return true;
+  }
+  throw new Error(res.data?.msg || "保存默认模型失败");
+}
+
+export async function testAdminLlmProvider(req: AdminLlmProviderReq): Promise<AdminLlmProviderTestResponse> {
+  const res = await api.post("/api/admin/env-config/llm-providers/test", req);
+  if (res.data && res.data.code === 0) {
+    return res.data.data;
+  }
+  throw new Error(res.data?.msg || "测试供应商连接失败");
+}
+
+export async function deleteAdminLlmProvider(provider: string): Promise<boolean> {
+  const res = await api.delete("/api/admin/env-config/llm-providers/" + encodeURIComponent(provider));
+  if (res.data && res.data.code === 0) {
+    return true;
+  }
+  throw new Error(res.data?.msg || "删除供应商配置失败");
 }
 
 export async function submitUserInterest(text: string | String) {
@@ -1045,4 +1464,79 @@ export async function fetchCouponUpdate(params: CouponListItem) {
     return res.data.data;
   }
   throw new Error(res.data?.msg || "更新优惠券失败");
+}
+
+export interface ChannelConfig {
+  appId?: string;
+  appSecret?: string;
+  mode?: string;
+  state?: string;
+  scope?: string;
+  ownerJobClawUserId?: string;
+  botName?: string;
+  aiCardId?: string;
+}
+
+export async function fetchDingTalkList(): Promise<ChannelConfig[]> {
+  const res = await api.get("/api/dingding/list");
+  if (res.data && res.data.code === 0) {
+    return res.data.data || [];
+  }
+  return [];
+}
+
+export async function fetchDingTalkBind(params: ChannelConfig): Promise<boolean> {
+  const res = await api.post("/api/dingding/bind", params);
+  if (res.data && res.data.code === 0) {
+    return true;
+  }
+  throw new Error(res.data?.msg || "绑定钉钉机器人失败");
+}
+
+export async function fetchFeiShuList(): Promise<ChannelConfig[]> {
+  const res = await api.get("/api/feishu/list");
+  if (res.data && res.data.code === 0) {
+    return res.data.data || [];
+  }
+  return [];
+}
+
+export async function fetchFeiShuBind(params: ChannelConfig): Promise<boolean> {
+  const res = await api.post("/api/feishu/bind", params);
+  if (res.data && res.data.code === 0) {
+    return true;
+  }
+  throw new Error(res.data?.msg || "绑定飞书机器人失败");
+}
+
+export async function fetchWeChatBindQrCode(): Promise<{ qrCode: string; qrUrl?: string }> {
+  const res = await api.post("/api/wechat/clawbot/qrcode");
+  if (res.data && res.data.code === 0) {
+    return res.data.data || { qrCode: "" };
+  }
+  throw new Error(res.data?.msg || "获取二维码失败");
+}
+
+export async function fetchWeChatList(): Promise<WeChatAccount[]> {
+  const res = await api.get("/api/wechat/clawbot/list");
+  if (res.data && res.data.code === 0) {
+    return res.data.data || [];
+  }
+  throw new Error(res.data?.msg || "获取微信绑定信息失败");
+}
+
+export interface WeChatAccount {
+  appId?: string;
+  appSecret?: string;
+  userId?: string;
+  mode?: string;
+  state?: string;
+}
+
+export async function fetchWeChatBindStatus(qrCode: string): Promise<{ success: boolean; message?: string; accountId?: string }> {
+  const res = await api.get("/api/wechat/clawbot/status", { params: { qrCode } });
+  if (res.data && res.data.code === 0) {
+    return res.data.data || { success: false };
+  }
+  return { success: false, message: res.data?.msg };
 }

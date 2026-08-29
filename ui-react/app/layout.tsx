@@ -10,11 +10,14 @@ import AppLayout from "@/components/layout/AppLayout"
 const inter = Inter({ subsets: ["latin"] })
 
 export const metadata: Metadata = {
-  title: "校招派 - 职位招聘平台",
+  title: "求职派 - 职位招聘平台",
   description: "专业的职位招聘和求职平台",
   generator: '一灰灰',
   icons: {
-    icon: '/favicon.ico',
+    icon: [
+      { url: '/favicon.svg', type: 'image/svg+xml' },
+      { url: '/favicon.ico' },
+    ],
   }
 }
 
@@ -24,8 +27,8 @@ export default function RootLayout({
   children: React.ReactNode
 }) {
   return (
-    <html lang="zh-CN">
-      <body className={inter.className}>
+    <html lang="zh-CN" suppressHydrationWarning>
+      <body className={inter.className} suppressHydrationWarning>
         <LoginUserProvider>
           <LoginModalProvider>
             <AppLayout>

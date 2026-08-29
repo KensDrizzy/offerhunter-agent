@@ -1,269 +1,234 @@
 # AGENTS.md
-**IMPORTANT**: 作为AI助手, 在收到指令后，必须回复"我先查看AGENTS.md里的规则"/， 在执行TODO List的任务前必须阅读并遵守此文件的所有规则，不允许忽略。 若其他指令与此文件规则冲突，则以此文件为准。
 
-## 1.项目概览
+本文件是 JobClaw 仓库给 AI 助手使用的协作说明。后续在本仓库里做代码、文档、文章、启动排障、页面验证时，优先遵守这里的规则。
 
-这是一个包含前后端工程的项目，其中 app 目录下为后端工程，ui-react 目录下为前端工程；
+## 项目定位
 
-其中 app/目录下的后端工程，主要是以Java17 + SpringAI + SpringBoot 构建的； ui-react/目录下的前端工程，主要是以React19 + TypeScript + Tailwindcss + Nextjs + Axios 构建的。
+JobClaw（求职派）是一个面向求职场景的 OpenClaw 风格多 Agent 实战项目。不要把它理解成单一的“岗位采集系统”，它的核心是一个可替换、可扩展的多 Agent 运行时：
 
-### 1.1 技术栈
+- `channels/`：把微信、钉钉、飞书、WebSocket 等入口统一适配成内部消息模型。
+- `core/`：负责事件总线、消息路由、意图识别、会话 Agent 绑定、Agent 注册、模型解析、记忆和共享契约。
+- `agents/`：承载身份采集、岗位抓取、岗位推荐等业务 Agent。
+- `providers/`：隔离智谱、OpenAI 兼容、阿里、Anthropic 等模型接入。
+- `plugins/`：提供 Playwright 浏览器、职位库检索、计划笔记等工具能力。
+- `app/`：组装运行时，并保留 Web 管理后台、职位数据、草稿、用户、支付、MCP 服务端等应用域。
 
-#### 后端技术栈
+技术栈：Java 21、Spring Boot 4.0.5、Spring AI 2.0.0-M4、Spring Modulith、LangGraph4J、JPA/Hibernate、H2/MySQL、React 19、Next.js 15、TailwindCSS、shadcn/ui。
 
-- **后端框架**: SpringBoot 3+
-- **AI框架**: SpringAI 1.x, LangGraph4J
-- **数据库**: MySQL/H2
-- **数据库连接池**: HikariCP
-- **ORM**: JPA
+## 协作原则
 
-#### 前端技术栈
+- 先读真实文件、真实日志和真实运行结果，再给结论。不要只凭印象回答 JobClaw 的启动、架构、文章内容或配置问题。
+- 默认做小而明确的改动。只改用户要求范围内的内容，不顺手重构无关模块。
+- 遇到已有未提交改动，先判断是否与当前任务相关；不要回滚用户改动。
+- 用户只问“有没有明显错误”“有没有原则性错误”时，先给问题点、风险和建议写法，不要直接改稿。
+- 如果用户明确说“不要直接改我的稿子，只告诉我哪里有问题”，后续保持 suggestion-only，直到用户明确同意修改。
+- 处理中文技术文章时，保留具体技术名词和实现抓手，例如 Spring AI、LangGraph4J、ReAct、Prompt、context window、SmartWindowChatMemory、Liquibase，不要抹平成空泛表达。
+- 非代码中文正文优先使用中文全角标点。只修标点或引号时，限定在正文内容，不动代码块、JSON、URL、配置键、命令和字面量。
 
-- **语言**: TypeScript 配合 React
-- **样式**: Tailwindcss 配合自定义样式实现
-- **HTTP 客户端**: `@/lib/api`（以axios为基础）
-- **UI 组件**: `@components/ui`
+## 常用命令
 
-### 1.2 目录结构
-
-#### 后端目录结构
-
-```bash
-├── agents/      # 校招派智能体
-├── components/  # 通用组件
-├── configs/     # 全局字典
-├── constants/   # 常量定义
-├── gather/      # ai大模型相关，任务采集
-├── oc/          # 正式职位数据服务
-├── openapi/     # 开放平台接口(主要是与技术派进行账号互通的实现)
-├── user/        # 用户相关服务，包含登录、用户管理、会员充值等
-├── util/        # 一些工具类
-├── web/         # SpringMVC相关，提供controller入口，登录鉴权，全局管理等
-```
-
-业务领域划分：
-● agents: 校招派智能体的实现
-● configs: 全局字典
-● gather: ai大模型 + 数据抓取解析任务
-● oc:  校招职位信息
-● user:  用户 + 会员充值
-辅助工具层：
-● openapi：开放平台接口(主要是与技术派进行账号互通的实现)
-● components：通用组建，如异步调度、业务异常、全局上下文、雪花算法生成ID策略
-● constants:  常量定义，包括不同业务领域相关的枚举、常量等
-● util：工具类集合，通常一个类就是一个工具，包含常见的JsonUtil, IpUtil, DateUtil, SessionUtil等
-WEB端点访问层：
-● web:  提供web服务相关的合集
-
-接下来以user这个业务领域为示例，对其中的包结果定义进行说明:
+后端命令必须从仓库根目录执行，不要进入 `app/` 目录启动。
 
 ```bash
-├── convert                                  # 定义类型转换器的包结构
-│   ├── RechargeConvert.java
-│   └── UserConvert.java
-├── dao                                      # dao下为与数据库交互的实现
-│   ├── entity                               # entity下面定义的是数据库实体对象
-│   │   ├── RechargeEntity.java
-│   │   └── UserEntity.java
-│   └── repository                           # repository下为具体的数据库交互定义/实现，校招派采用的JPA进行数据库交互
-│       ├── RechargeRepository.java
-│       └── UserRepository.java
-├── helper                                   # 当前业务领域专属的辅助工具集
-│   ├── SessionHelper.java
-│   └── UserRandomGenHelper.java
-├── model                                    # model下定义业务领域对象，通常是代码内部使用，不与外部系统交互（即常说的BO对象）
-│   ├── PayCallbackBo.java
-│   ├── PrePayInfoResBo.java
-│   └── ThirdPayOrderReqBo.java
-├── package-info.java
-└── service                                  # 具体的Service服务实现层（这里没有定义接口，只有实现，主要是为了简化工程结构，这和工程项目中面向接口编程有一定差异）
-    ├── LoginService.java
-    ├── RechargeService.java
-    ├── UserService.java
-    └── pay
-        ├── ThirdPayHandler.java
-        ├── ThirdPayIntegrationApi.java
-        └── wx
+./mvnw clean package -DskipTests
+./mvnw test
+./mvnw test -Dtest=ExcelLoadTest
 ```
 
-然后再介绍一下 web 下的工程目录
+H2 本地开发（默认 `dev` profile）：
 
 ```bash
-├── config                         # 配置文件，初始化相关
-│   ├── ImgConfig.java
-│   ├── SiteConfig.java
-│   ├── WebConfig.java
-│   ├── WxPayConfig.java
-│   └── init                       # 使用MySql类关系型数据库作为数据存储的场景时，这里实现库表初始化
-├── controller                     # 用户访问端点（即接口定义）
-│   ├── admin                      # 管理员相关接口
-│   └── front                      # 前台用户相关接口
-├── hook                           # WEB服务相关钩子，用于增强web相关能力（如鉴权、记录访问信息、在线人数统计等）
-│   ├── extend                     # 定义全局异常处理、全局返回结果封装
-│   ├── filter                     # 封装请求用户上下文，记录请求日志
-│   ├── interceptor                # 用户权限管理
-│   └── listener                   # 在线用户统计
-└── model                          # 请求/返回实体定义
-    ├── PageListVo.java            # 分页列表返回对象结构
-    ├── ResVo.java                 # 全局返回对象结构
-    ├── req                        # 请求实体定义
-    ├── res                        # 返回结果实体定义
-    └── wx                         # 微信交互实体定义
+./mvnw spring-boot:run -pl app
 ```
 
-#### 前端目录结构
+MySQL 本地开发（`test` profile）：
 
 ```bash
-├── app/             # 业务页面
-├──── admin/         # 后台管理页面
-├──── internal/      # 前台页，内推tab页
-├──── internship/    # 前台页，实习tab页
-├──── job/           # 前台oc详情页
-├──── user/          # 前台用户详情页
-├──── page.tsx       # 主页
-├── components/      # 通用UI组件
-├── hooks/           # 抽象的工具方法
-├── lib/             # http访问、字典配置管理工具
-├── styles/          # 全局样式
+./mvnw -Ptest -pl app spring-boot:run
 ```
 
-#### 核心目录和文件说明
-- `@lib/config.ts`，前端用户请求后端的全局字典的通用工具类，会对后端返回的全局字典做一个本地缓存；在缓存有效期内，直接使用缓存结果返回，避免重复请求后端接口
-- `@lib/api.ts`，基于axios封装的http请求客户端，封装了http请求方法，前端与后端的交互逻辑统一维护在这个方法内
-- `@lib/util.ts`，项目通用的工具类，如日期格式化
-- `@components/ui`，自定义的组件，如按钮、输入框、弹窗等
-- `@app/`，项目的页面
-    - `@app/admin/`, 适用于管理员使用的后台管理页面
-    - 其他为前台页面
+如果 `-pl app` 启动时报本地模块 `0.0.1-SNAPSHOT` 找不到，例如 `jobclaw-websocket` 解析失败，先安装本仓库所有本地模块：
 
-## 2.AI行为准则
+```bash
+./mvnw -U -Ptest -DskipTests install
+./mvnw -Ptest -pl app spring-boot:run
+```
 
-AI的行为必须遵循以下规则
+前端命令在 `ui-react/` 下执行：
 
-### 应该做的
-- 逐步思考，先规划任务，与我确认后再执行
-- 在做任何改动之前，对本项目有不确定的内容，必须先询问我
-- 遵循项目代码规范
-- 保持在当前任务的上下文内，如果需要重开上下文，请告诉我
+```bash
+pnpm install
+pnpm dev
+pnpm build
+pnpm run deploy
+```
 
-### 禁止做的
-- 禁止不做任务规划就做出修改
-- 禁止对不确定的内容直接做出修改
-- 禁止修改测试用例，除非我主动提出要求
-- 禁止将代码格式化为其他风格
-- 禁止在代码中暴露敏感信息，包括任何密钥或身份认证信息
+不要主动执行 `pnpm run deploy`，也不要提前把静态产物复制到 `app/src/main/resources/static/`；等用户确认本地页面效果后再部署。
 
-### 常用命令
+## 配置与启动排障
 
-前端页面相关命令：
+- 本地启动分 H2 和 MySQL 两条路径，数据库模式由 Maven profile 决定，不是只改 `.env`。
+- H2 默认路径使用 `dev` profile，资源来自 `app/src/main/resources-env/dev`，表结构由 Hibernate `ddl-auto=update` 维护。
+- MySQL 路径必须显式加 `-Ptest`，资源来自 `app/src/main/resources-env/test`，表结构由 Liquibase 维护。
+- `.env` 只提供数据库名、账号、密码、端口、workspace、开关等变量；不能单独决定 H2/MySQL 模式。
+- LLM Provider API Key 和 Base URL 主要在后台“LLM供应商”页面配置；不要默认要求用户把所有模型 Key 都写进 `.env`。
+- 外部 IM、支付、AI Key 等属于能力开关，不是最小本地启动前置条件。
+- 启动验证优先看 `http://localhost:8087/actuator/health`，再看首页 `http://localhost:8087`。
+- MySQL 模式下如果只出现 JobRunr 表或业务表没建出来，优先检查 Liquibase 启动依赖、`DATABASE_LIQUIBASE_ENABLED`、`db/changelog/db.changelog-master.xml` 和 profile 资源复制，不要先归因到 `.env` 密码。
 
-- 本地启动: `pnpm dev`
-- 打包构建: `pnpm build`
-- 发布前端: `pnpm deploy`
+首次启动参考 `docs/getting-started.md`。H2 场景要避免污染种子数据，通常复制一份数据库：
 
-## 3.编码规范
+```bash
+cp workspace/datas/jobclaw.mv.db workspace/datas/jobclaw-my.mv.db
+# 然后在 .env 中设置 JOBCLAW_DATABASE_NAME=jobclaw-my
+```
 
-### 3.1 后端编码规范
+运行时目录：
 
-#### 3.1.1 基本规范
+- `workspace/datas/`：H2 数据库文件。
+- `workspace/users/{userId}/`：用户画像文档，例如 `soul.md`、`identity.md`、`info.md`。
+- `workspace/conversations/{userId}/`：会话历史 YAML。
 
-- 遵循Java语言编码规范
-- 使用必要的注释说明
-- 避免魔法数字
-- 避免出现大方法、大类，如有必要，对大类、大方法进行拆分
-- 避免出现硬编码
+IM 聊天系统命令：`/help`、`/agents`、`/current`、`/agent <id>`、`/plan`、`/reset`。
 
-#### 3.1.2 命名规范
+## 模块边界
 
-- 使用驼峰命名，例如`camelCase`
-- 常量命名使用大写字母+下划线，例如`CONSTANT_NAME`
-- 函数命名使用小驼峰，例如`functionName`
+```text
+JobClaw/
+├── app/              Spring Boot 主应用，组装所有模块
+├── core/             Agent/Channel 抽象、路由、事件、模型、记忆
+├── channels/         微信、钉钉、飞书、WebSocket 等入口
+├── providers/        大模型 Provider 接入
+├── plugins/          工具插件
+├── agents/           业务 Agent
+├── ui-react/         Next.js 前端
+└── docs/             项目文档与文章
+```
 
-### 3.2 前端编码规范
+- `app` 依赖所有其他模块，是装配层，不要把共享抽象和通用 Agent 逻辑塞进 `app`。
+- `core` 是共享基础，channels、providers、plugins、agents 都依赖它。
+- 新增或调整业务 Agent 时，优先放在 `agents/`；工具能力放在 `plugins/`；模型接入放在 `providers/`。
+- 只有 Web/Admin/职位数据流水线强相关逻辑才放进 `app/`。
+- Prompt 模板通常在各模块自己的 `src/main/resources/prompts/` 下，不要假设仓库根目录存在统一 `resources/prompts/`。
 
-#### 3.2.1 基本规范
-- 使用 TypeScript 和 React 书写
-- 使用函数式组件和 hooks，避免类组件
-- 使用提前返回（early returns）提高代码可读性
-- 使用必要的注释说明
-- 避免魔法数字
+## 消息主链路
 
-#### 3.2.2 前端命名规范
+分析 IM 到 Agent 的问题时，优先沿这条链路读代码：
 
-- 使用有意义的命名
-- 目录命名使用中横线，例如`camel-case`
-- 组件命名使用大驼峰，例如`TimePicker`
-- 组件属性、普通变量、函数等命名使用小驼峰，例如`camelCase`
-- 常量命名使用大写字母+下划线，例如`INPUT_RULES`
-- 事件命名应体现动作或者执行时机
-    - 事件触发处理，例如`handle` + `EventName`
-    - 前置事件，`before` + `EventName`
-    - 后置事件，`after` + `EventName`
-    - 事件结束，`on` + `EventName` + `Complete`
+```text
+IM Message
+  -> AbsChannel.processMessage()
+  -> adaptToReceive()
+  -> ChannelReceiveMessage
+  -> ChannelEventPublisher.publishMessageReceived()
+  -> MessageReceivedEvent
+  -> MsgRouter.onMessageReceived()
+  -> IIdentityAgent.triggerToCollectIdentity()
+  -> SystemCommandDispatcher
+  -> SessionAgentBinder.needsIntentRecognition()
+  -> IntentClassifier.classify()
+  -> AgentRouter.route()
+  -> SessionAgentBinder.bind()
+  -> BizAgent.process()/stream()
+  -> ChannelEventPublisher.publishMessageResponse()
+  -> MessageResponseEvent
+  -> Channel.responseToUser()
+```
 
-#### 3.2.3 Typescript规范
-- 避免使用 `any` 类型，尽可能精确地定义类型
-- 严格遵循 TypeScript 类型设计原则，确保类型安全
-- 组件 props 应使用 interface 定义，便于扩展
-- 组件 props 接口命名应为 `ComponentNameProps`
-- 为组件状态定义专门的接口，如 `ComponentNameState`
-- 避免使用 `enum`，优先使用联合类型和 `as const`
-- 尽可能依赖 TypeScript 的类型推断
-- 适当使用泛型增强类型灵活性
+核心抽象：
 
-#### 3.2.4 样式规范
-- 不需要响应式支持，避免引入不必要的样式
-- 优先使用组件自带的样式，不要覆盖组件样式
-- 样式文件应放在合理的位置，命名为`styles.less`
+| 抽象 | 路径 | 作用 |
+|---|---|---|
+| `Channel` | `core/channel/Channel.java` | IM 渠道接口 |
+| `AbsChannel` | `core/channel/AbsChannel.java` | 渠道基类，负责心跳、事件发布、自动启动 |
+| `BizAgent` | `core/agent/BizAgent.java` | 业务 Agent 接口 |
+| `AbsBizAgent` | `core/agent/impl/AbsBizAgent.java` | Agent 基类，封装 LLM 调用和记忆 |
+| `AgentRegistry` | `core/router/intent/AgentRegistry.java` | Spring Agent 发现与注册 |
+| `AgentRouter` | `core/router/intent/AgentRouter.java` | 意图到 Agent 的路由 |
+| `IntentClassifier` | `core/router/intent/IntentClassifier.java` | 用户消息意图识别 |
+| `ModelProviders` | `core/providers/ModelProviders.java` | 按用户偏好解析模型 |
+| `LlmCaller` | `core/agent/llm/LlmCaller.java` | 同步和流式 LLM 调用抽象 |
+| `ChannelEventPublisher` | `core/bus/ChannelEventPublisher.java` | Channel 与 Agent 解耦事件总线 |
 
-## 4.质量保证
+## 模型与用户画像
 
-### 代码质量要求
+- 模型通过 `ModelProviders.getModel(userId, modelType)` 按用户解析。
+- 用户偏好格式为 `provider#modelName`，例如 `zhipu#glm-4.7-flash`。
+- Provider 配置位于 `agent.ai.providers`，每个 Provider 模块实现 `ModelProvider` 并声明对应 `apiStyle`。
+- 普通工作台用户不应该被迫手选模型；终端或 IM 会话可以通过命令或用户偏好切换模型。
 
-- 确保代码运行正常，无控制台错误
-- 适配常见浏览器
-- 避免过时 API，及时更新到新推荐用法
-- 通过所有 ESLint 和 TypeScript 检查
+身份采集 Agent 维护三层用户画像：
 
-### 性能要求
+- Soul：个性、价值观、职业偏好，通常由 AI 提炼。
+- Identity：技能、教育、经历，规则和 AI 采集结合。
+- Info：基础人口学或渠道元信息，从用户 Agent/聊天元数据提取。
 
-- 避免不必要的重新渲染
-- 合理使用 React.memo、useMemo 和 useCallback
-- 样式计算应当高效，避免重复计算
-- 图片和资源应当优化
+画像不完整时，`MsgRouter` 会通过 `IIdentityAgent.triggerToCollectIdentity()` 自动触发采集。
 
-### 兼容性要求
-- 支持 React 17+
-- 兼容 Chrome 80+ 浏览器
-- 支持 TypeScript 4.0+
+## App 业务域
 
-## 5.锚点注释
-在代码库中适当的地方添加格式特殊的注释，作为你自己的内联知识，这些注释可以很容易地用 grep 搜索到。
+`app/src/main/java/com/git/hui/jobclaw/` 下主要业务域：
 
-### 指导原则:
+- `agents/`：LangGraph4J 职位数据工作流，例如 TaskClassify、TaskGather、DraftWasher、DraftPublish。
+- `gather/`：AI 职位采集流水线，例如 GatherAiAgent、OfferGatherService。
+- `oc/`：职位信息增删改查、草稿管理、MCP 服务端点。
+- `user/`：用户、微信登录、会员、支付。
+- `configs/`：全局字典、环境配置。
+- `openapi/`：跨平台账号集成。
+- `constants/`：各业务域枚举。
+- `components/`：AsyncUtil、ID 生成、`.env` 处理等横切组件。
 
-- 所有AI生成的代码，请在注释上标注 AI-GENERATED
-- 使用全大写的前缀 `AIDEV-NOTE:`, `AIDEV-TODO:`, 或者 `AIDEV-QUESTION:` 作为给AI和其他开发的注释
-- 保持注释简洁，少于50字
-- **Important:** 扫描文件之前，务必先尝试在相关子目录中找到现有的锚点 AIDEV-*
-- 在修改相关代码之后，务必**更新相关锚点注释**
-- 在没有我明确指示的情况下，**不允许删除`AIDEV-NOTE`s**
-- 当文件或者代码块满足以下情况时，请添加相关的锚点注释:
-    * 太长，或者
-    * 太负责，或者
-    * 非常重要，或者
-    * 让人困惑，或者
-    * 可能存在于你正在执行的任务无关的缺陷
+常见分层：`dao/entity/` -> `dao/repository/` -> `service/` -> `convert/`。Service 默认按现有风格直接实现，不为了形式新增接口。
 
-## 6.AI助手工作流程：逐步执行
-在响应我的指令时，你应该遵循以下流程，以确保任务清晰、正确和可维护：
+## 后端编码规则
 
-1. 查阅相关指南：当我给出指令时，你需要查看`AGENTS.md`（包括根目录和特定目录下的）中与该请求相关的说明。
-2. 澄清模糊的地方：根据你所收集到的信息，判断是否有需要进一步说明的地方。如果有，则向我提出针对性的问题。
-3. 分解任务并制定计划：将手头的任务进行分解，并参考项目惯例和最佳实践，大致规划执行方案
-4. 计划确认：无论计划有多简单，都需要将计划呈现给用户供其审核，并根据用户的反馈进行调整。
-6. 跟踪进度：对于多步骤或复杂任务，使用待办事项列表（内部使用，或可选地在根目录的TODOS.md文件中）来跟踪进度。
-7. 若遇阻碍，重新规划：如果遇到困难或障碍，回到步骤 3 重新评估并调整计划。
-8. 更新文档：完成用户的请求后，在触及的文件和目录中更新相关的锚点注释（如`AIDEV-NOTE`等）和TODOS.md等相关文件。
-9. 用户审核：完成任务后，请用户审核所做工作，并根据需要重复这一步。
-10. 会话边界：如果用户的请求与当前上下文无直接关联，且可以在新的会话中安全开始，建议从头开始，以避免上下文混淆。
+- 使用 Java 21 能力，但不要为了炫技牺牲可读性。
+- Agent Bean 使用 `@Component` 并实现 `BizAgent`，通过 `AgentRegistry` 自动注册。
+- 后端调用大模型优先使用 `LlmCaller` 或 `BizAgentLlmCaller`，不要绕开项目封装直接散落 Spring AI 原生调用。
+- 记忆能力优先沿用 `SmartWindowChatMemory` 及 `agent.context.window.*` 配置。
+- Lombok、Hutool 是现有常用依赖，可以按项目风格使用。
+- 复杂逻辑、重要业务规则、潜在缺陷或超过 30 行的 AI 生成代码，需要添加简短锚点注释。
+
+锚点注释规则：
+
+- AI 生成代码使用 `AI-GENERATED` 标记。
+- 可用前缀：`AIDEV-NOTE:`、`AIDEV-TODO:`、`AIDEV-QUESTION:`。
+- 注释要短，尽量 50 字以内。
+- 不删除已有 `AIDEV-NOTE`，修改相关代码时同步更新锚点。
+
+## 前端规则
+
+- 前端位于 `ui-react/`，是静态导出的 Next.js 应用，部署到 Spring Boot `static/` 目录。
+- 用户通常已经运行 `pnpm dev`。除非用户要求或确认服务不可用，不要主动重启前端开发服务。
+- 前端源码改动后优先验证 `http://localhost:3000`，Next.js 热更新会直接反映 `ui-react` 源码。
+- 使用函数组件和 Hooks，不写类组件。
+- Props 使用 `interface XxxProps`，避免 `any`。
+- State 使用 `useState<T>` 显式类型。
+- 避免 `enum`，优先使用联合类型和 `as const`。
+- 样式使用 TailwindCSS 和 `cn()`，保持现有 shadcn/ui 风格。
+- 做 UI 改动时打开真实页面检查布局和交互，不要只看 TypeScript 编译结论。
+
+## 文档与文章工作流
+
+- 文章和教程工作以当前 Markdown 源文件为准，配合 Markdown Preview 或浏览器渲染结果检查，不要只在对话里生成一段“看起来完成”的文字。
+- Spring AI 文章族常见工作面包括 `docs/04、SpringAI篇/*.md`、`.claude/skills/ai-article/SKILL.md`、`sucai.md`、`biaoti.md` 和 `docs/imgs/`。修改前先确认当前活跃章节。
+- `sucai.md` 或客户简报是角度和覆盖要求，不是事实来源。事实判断要回到代码、官方文档、真实页面或可验证资料。
+- 如果是文章审查，先列出具体问题行、为什么有风险、建议改法；只有用户要求时再落地修改。
+- 如果是配图、截图或封面相关任务，要检查 `docs/imgs/`、页面预览和文章实际插入位置，避免只补文字不看最终效果。
+- 文件名级别的“修引号/标点/润一下”默认是窄范围正文清理，不做结构重写，不改代码块和命令。
+- 解释 JobClaw 或 AI Agent 概念时，保留 CoT、ReAct、Prompt、context management 等具体机制，不要写成泛泛的 AI 鸡汤。
+
+## 简历和项目包装
+
+- 写 JobClaw 到简历时，优先说明“用了什么技术栈、解决了什么问题、实现了什么业务、有哪些量化数据”。
+- 可保留对外可识别技术栈：Java 21、Spring Boot 4、Spring AI、LangGraph4J、Reactor、YAML、H2/MySQL、WebSocket、Liquibase。
+- 最终简历文案避免暴露内部自定义类名；内部类名可以作为核验依据，但不要直接塞进面向招聘者的表达。
+- “智能上下文管理”“三级 LLM 调用链”“长对话摘要压缩”“身份文档注入”是 JobClaw 的有效亮点，包装时不要淹没在普通功能清单里。
+
+## 验证标准
+
+- 后端代码改动至少跑相关模块编译或定向测试。
+- 启动类、配置、数据库变更要用实际启动或健康检查验证。
+- MySQL/Liquibase 相关改动要验证 changelog 执行结果和业务表，不只看应用进程是否起来。
+- 前端改动要用浏览器验证实际页面状态；只改样式时也要检查按钮、表格、弹窗和长文本是否溢出。
+- 文档改动要读 diff，并尽量检查渲染后的段落是否通顺、命令是否仍可复制。
