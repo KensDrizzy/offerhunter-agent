@@ -83,7 +83,7 @@ graph TD
 | 触发方式 | `pull_request_target` | 比 `pull_request` 更安全，fork PR 也能拿到 Secrets |
 | 鉴权方式 | GitHub App + 短期 Token | 最小权限原则，Token 1 小时自动过期 |
 | 脚本语言 | Python 3 + `urllib` 标准库 | Runner 自带 Python 3，零依赖，不需要 pip install |
-| 模型调用 | OpenAI 兼容接口 | 通用性强，DeepSeek/通义/GLM/GPT 都能接 |
+| 模型调用 | OpenAI 兼容接口 | 通用性强，DeepSeek/通义/GPT 都能接 |
 | 结果判定 | 正则解析"必须修改"章节 | 结构化输出 + 自动化判定，不依赖模型格式完美 |
 
 ---
@@ -101,7 +101,6 @@ graph TD
 | 模型服务商 | 推荐模型 | 特点 |
 |-----------|---------|------|
 | DeepSeek | `deepseek-reasoner` | 性价比高，自带推理链，**本项目默认使用** |
-| 智谱 | `glm-4-flash` | 免费额度大，响应快 |
 | 阿里百炼 | `qwen-plus` | 中文理解强 |
 | OpenAI | `gpt-4o-mini` | 综合能力最强，但贵 |
 
@@ -509,23 +508,14 @@ AI_REVIEW_MODEL   = deepseek-reasoner
 
 优势：自带推理链，审核质量高，性价比极高。
 
-### 10.2 智谱 GLM
-
-```
-MR_OPENAI_API_URL = https://open.bigmodel.cn/api/paas/v4/chat/completions
-AI_REVIEW_MODEL   = glm-4-flash
-```
-
-优势：免费额度大，中文理解好。
-
-### 10.3 阿里百炼 通义千问
+### 10.2 阿里百炼 通义千问
 
 ```
 MR_OPENAI_API_URL = https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions
 AI_REVIEW_MODEL   = qwen-plus
 ```
 
-### 10.4 OpenAI GPT
+### 10.3 OpenAI GPT
 
 ```
 MR_OPENAI_API_URL = https://api.openai.com/v1/chat/completions

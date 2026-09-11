@@ -51,9 +51,8 @@ public class AdminGlobalEnvConfigController {
     private static final List<String> FALLBACK_DEFAULT_CHANNELS = List.of("feishu", "dingding", "wechat-clawbot");
     private static final Set<String> RESERVED_PROVIDER_KEYS = Set.of("new", "create", "edit");
     private static final Map<String, String> DEFAULT_PROVIDER_NAMES = Map.of(
-            "zhipu", "智谱",
-            "silicon", "硅基流动",
             "deepseek", "DeepSeek",
+            "silicon", "硅基流动",
             "step", "阶跃星辰"
     );
 

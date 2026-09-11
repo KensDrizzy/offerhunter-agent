@@ -46,7 +46,7 @@ cp workspace/datas/jobclaw.mv.db workspace/datas/jobclaw-my.mv.db # 复制种子
 ```
 app ──► core（共享基础层）
     ──► channels/{wechat-clawbot, dingding, feishu}  ──► core
-    ──► providers/{openai, zhipu, anthropic}          ──► core
+    ──► providers/{openai, anthropic, ali}             ──► core
     ──► plugins/{playwright, job-library}             ──► core
     ──► agents/{identity-collector, job-fetch, job-recommend} ──► core
 ```
@@ -72,7 +72,7 @@ IM 消息 → Channel.adaptToReceive() → ChannelReceiveMessage
 
 ### 模型解析
 
-通过 `ModelProviders.getModel(userId, modelType)` 按用户解析模型。偏好格式为 `provider#modelName`（如 `zhipu#glm-4.7-flash`）。供应商配置在 `application.yml` 的 `agent.ai.providers` 下维护。每个供应商模块实现 `ModelProvider` 接口，通过 `apiStyle` 标识协议风格。
+通过 `ModelProviders.getModel(userId, modelType)` 按用户解析模型。偏好格式为 `provider#modelName`（如 `deepseek#deepseek-flash`）。供应商配置在 `application.yml` 的 `agent.ai.providers` 下维护。每个供应商模块实现 `ModelProvider` 接口，通过 `apiStyle` 标识协议风格。
 
 ### App 模块业务域
 
@@ -127,16 +127,17 @@ Maven Profile：`dev`（默认，H2）、`test`（MySQL + Liquibase）、`prod`�
 
 - **Anthropic**：Opus 5（Claude 3 / Claude 3.5 已过时）
 - **OpenAI**：GPT-5.6（GPT-4o / GPT-4 已过时）
-- **智谱**：旗舰 glm-5.2（文本）/ glm-5v-turbo（视觉）；免费推荐 glm-4.7-flash（文本）/ glm-4.6v-flash（视觉）。GLM-4-Flash / GLM-4V-Flash 已过时
-- **DeepSeek**：DeepSeek V4 Pro（旗舰）/ DeepSeek V4 Flash（轻量），纯文本模型，不支持多模态
+- **DeepSeek**：DeepSeek V4.1 Flash（本项目默认模型，文本 + 多模态，配置 id `deepseek-flash`）/ DeepSeek V4 Pro（旗舰文本模型，配置 id `deepseek-v4-pro`）
 - **通义千问（阿里）**：最新一代 Qwen 3.7 系列——旗舰 qwen3.7-max、均衡 qwen3.7-plus、轻量 qwen3.7-flash；多模态推荐 qwen3.5-omni-flash。百炼（bailian.console.aliyun.com）是阿里的 MaaS 平台，不是模型品牌；模型品牌是通义千问（Qwen）。Spring AI 配置键 `spring.ai.dashscope` 对应百炼平台的 SDK（DashScope）
 
 ### 本项目配置的模型
 
-- 智谱文本：`glm-4.7-flash`（免费，200K 上下文）
-- 智谱视觉：`glm-4.6v-flash`（免费，128K 上下文，支持图片/视频/文件）
+- 文本 + 视觉默认：`deepseek-flash`（DeepSeek V4.1 Flash，`deepseek#deepseek-flash`，多模态）
+- 旗舰文本：`deepseek-v4-pro`（`deepseek#deepseek-v4-pro`）
+- 其他内置供应商：`silicon`（硅基流动，VISION/IMAGE/EMBEDDING/ASR）、`ali`（阿里百炼 DashScope）、`step`
 - 通义千问文本：`qwen-plus`（传统别名，指向 Qwen 2.5 时代模型，推荐升级到 `qwen3.7-plus`）
 - 通义千问多模态：`qwen-omni-turbo`（已停止更新，推荐升级到 `qwen3.5-omni-flash`）
+- 已下线：智谱（zhipu）的 provider 模块、starter 依赖与供应商配置均已从仓库移除
 
 ### 文章引用规则
 

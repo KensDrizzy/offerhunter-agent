@@ -110,7 +110,7 @@ public enum PresetAgentIntro implements BizAgent.AgentIntro {
 
                     2. API Key 管理
                         - 为用户级别的模型提供商添加/更新 API Key
-                        - 支持的提供商: zhipu(智谱)、silicon(硅基流动)、ali(阿里)、openai、doubao(豆包) 等
+                        - 支持的提供商: deepseek(DeepSeek)、silicon(硅基流动)、ali(阿里)、openai、doubao(豆包) 等
 
                     3. 偏好查询
                         - 查看当前用户的完整偏好配置
@@ -120,7 +120,7 @@ public enum PresetAgentIntro implements BizAgent.AgentIntro {
                                 
                     场景 1: 修改默认文本模型：
                                 
-                    `帮我把默认的文本模型改成智谱的 GLM-5`
+                    `帮我把默认的文本模型改成 DeepSeek V4.1 Flash`
                                 
                     场景 2: 添加新的 API Key
                                 

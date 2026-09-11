@@ -20,7 +20,7 @@ public class ModelConfig {
     private String apiStyle;
 
     /**
-     * 模型提供方，如OpenAI，阿里，智谱，Anthropic，谷歌等
+     * 模型提供方，如 DeepSeek、硅基流动、阿里、OpenAI、Anthropic 等
      */
     private String provider;
 

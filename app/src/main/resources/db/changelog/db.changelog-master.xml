@@ -199,4 +199,17 @@
             <column name="runner_type"/>
         </createIndex>
     </changeSet>
+
+    <!-- 智谱供应商下线：清理采集模型字典项并迁移存量采集任务/采集源 -->
+    <changeSet id="260911_00000001" author="Codex">
+        <sqlFile dbms="mysql" endDelimiter=";" encoding="UTF-8" path="db/changelog/update_data_260911_drop_zhipu.sql"/>
+    </changeSet>
+
+    <!-- 智谱供应商下线：迁移用户级模型偏好（表由 Hibernate 维护，MySQL 可能缺失） -->
+    <changeSet id="260911_00000002" author="Codex">
+        <preConditions onFail="MARK_RAN">
+            <tableExists tableName="ai_user_preference"/>
+        </preConditions>
+        <sqlFile dbms="mysql" endDelimiter=";" encoding="UTF-8" path="db/changelog/update_data_260911_user_preference.sql"/>
+    </changeSet>
 </databaseChangeLog>

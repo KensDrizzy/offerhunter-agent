@@ -34,7 +34,7 @@ V2 的重构目标可以概括为 **五个"多"** 和 **一个"隔离"**：
 | 目标 | 说明 |
 |------|------|
 | **多渠道** | 微信、钉钉、飞书等多种 IM 渠道即插即用 |
-| **多模型** | OpenAI、智谱、Anthropic 等多家模型按需切换 |
+| **多模型** | DeepSeek、OpenAI、Anthropic 等多家模型按需切换 |
 | **多 Agent** | 身份采集、岗位抓取、岗位推荐、任务管理等业务 Agent 独立开发、独立部署 |
 | **多工具** | MCP 客户端、Playwright 浏览器、岗位检索等工具能力可插拔 |
 | **多任务** | 一次性任务、周期性任务、延时任务的完整调度能力 |
@@ -83,7 +83,7 @@ V2：多 Agent 运行时
 │            工具 & 模型层                                    │
 │   core/tools/ (TaskTool, McpTool, CheckListTool)         │
 │   plugins/ (Playwright, JobLibrary)                      │
-│   providers/ (OpenAI, 智谱, 阿里, Anthropic)             │
+│   providers/ (OpenAI, DeepSeek, 阿里, Anthropic)         │
 ├──────────────────────────────────────────────────────────┤
 │             基础设施 (core/)                               │
 │   agent/llm/    LlmCaller 三级调用                        │
@@ -164,8 +164,8 @@ JobClaw/
 │   ├── job-fetch-agent/          #   岗位信息抓取（文本/图片/URL/文件解析）
 │   └── job-recommend-agent/      #   岗位推荐
 ├── providers/                    # 模型提供者
-│   ├── openai/                   #   OpenAI 兼容接口
-│   ├── zhipu/                    #   智谱
+│   ├── openai/                   #   OpenAI 兼容接口（含 DeepSeek）
+│   ├── ali/                      #   阿里百炼 DashScope
 │   └── anthropic/                #   Anthropic Claude
 ├── plugins/                      # 工具插件
 │   ├── playwright/               #   浏览器自动化（JS 渲染页面抓取）
@@ -246,10 +246,10 @@ V2 抽象了统一的 `LlmCaller` 接口，提供三个级别的实现：
 模型按用户偏好动态解析，格式为 `provider#ModelName`：
 
 ```
-用户偏好：zhipu#glm-4.7-flash
-              │         │
-              ▼         ▼
-        Provider 名    模型名
+用户偏好：deepseek#deepseek-flash
+              │              │
+              ▼              ▼
+        Provider 名         模型名
               │
               ▼
     ModelProviders.getModel(userId, modelType)
@@ -472,7 +472,7 @@ cd ui-react && pnpm install && pnpm dev
 | 基础架构 | 模块拆分、JDK 21 + Spring AI 2.x + Spring Boot 4.x、动态配置 |
 | IM 通道层 | Channel 顶层设计、微信/钉钉/飞书三通道集成 |
 | 消息总线 | 基于 EventBus 的消息转发，完整 IM→AI→IM 链路 |
-| 模型提供者 | OpenAI/智谱/阿里/Anthropic 四家集成，用户级模型切换 |
+| 模型提供者 | OpenAI/DeepSeek/阿里/Anthropic 四家集成，用户级模型切换 |
 | 意图路由 | 关键词 + LLM 混合识别，Agent 会话锁定，系统命令 |
 | 记忆系统 | YAML 持久化、滑动窗口、摘要生成、用户画像 |
 | 任务管理 | 一次性/周期性/计划任务，按用户隔离 |

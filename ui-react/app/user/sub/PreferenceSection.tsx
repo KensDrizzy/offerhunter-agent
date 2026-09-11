@@ -900,7 +900,7 @@ export default function PreferenceSection() {
                 <Input
                   value={modelForm.name || ""}
                   onChange={(e) => setModelForm({ ...modelForm, name: e.target.value })}
-                  placeholder="如: gpt-4o, glm-4-flash"
+                  placeholder="如: deepseek-flash, gpt-4o"
                   className="mt-1"
                 />
               </div>

@@ -9,7 +9,7 @@ JobClaw（求职派）是一个面向求职场景的 OpenClaw 风格多 Agent �
 - `channels/`：把微信、钉钉、飞书、WebSocket 等入口统一适配成内部消息模型。
 - `core/`：负责事件总线、消息路由、意图识别、会话 Agent 绑定、Agent 注册、模型解析、记忆和共享契约。
 - `agents/`：承载身份采集、岗位抓取、岗位推荐等业务 Agent。
-- `providers/`：隔离智谱、OpenAI 兼容、阿里、Anthropic 等模型接入。
+- `providers/`：隔离 DeepSeek、OpenAI 兼容、阿里、Anthropic 等模型接入。
 - `plugins/`：提供 Playwright 浏览器、职位库检索、计划笔记等工具能力。
 - `app/`：组装运行时，并保留 Web 管理后台、职位数据、草稿、用户、支付、MCP 服务端等应用域。
 
@@ -153,7 +153,7 @@ IM Message
 ## 模型与用户画像
 
 - 模型通过 `ModelProviders.getModel(userId, modelType)` 按用户解析。
-- 用户偏好格式为 `provider#modelName`，例如 `zhipu#glm-4.7-flash`。
+- 用户偏好格式为 `provider#modelName`，例如 `deepseek#deepseek-flash`。
 - Provider 配置位于 `agent.ai.providers`，每个 Provider 模块实现 `ModelProvider` 并声明对应 `apiStyle`。
 - 普通工作台用户不应该被迫手选模型；终端或 IM 会话可以通过命令或用户偏好切换模型。
 

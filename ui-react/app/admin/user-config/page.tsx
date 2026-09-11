@@ -51,7 +51,7 @@ import {
 
 // 预定义的AI Provider列表
 const AVAILABLE_PROVIDERS = [
-    { name: "zhipu", label: "智谱AI" },
+    { name: "deepseek", label: "DeepSeek" },
     { name: "silicon", label: "硅基流动" },
     { name: "openai", label: "OpenAI" },
     { name: "anthropic", label: "Anthropic" },
@@ -59,7 +59,7 @@ const AVAILABLE_PROVIDERS = [
 
 // 预定义的模型列表
 const AVAILABLE_MODELS: Record<string, string[]> = {
-    zhipu: ["GLM-4V-Flash", "GLM-4.7-Flash", "GLM-4.6-Flash", "GLM-4.5-Flash"],
+    deepseek: ["deepseek-flash", "deepseek-v4-pro"],
     silicon: ["Qwen/Qwen2.5-7B-Instruct", "PaddlePaddle/PaddleOCR-VL-1.5"],
 }
 
@@ -79,7 +79,7 @@ export default function UserConfigPage() {
     const [aiProvider, setAiProvider] = useState<UserModelEntry | null>(null)
     const [isProviderDialogOpen, setIsProviderDialogOpen] = useState(false)
     const [providerForm, setProviderForm] = useState<AiProviderConfig>({
-        providerName: "zhipu",
+        providerName: "deepseek",
         apiKey: "",
         baseUrl: "",
         visionModel: "",
@@ -182,7 +182,7 @@ export default function UserConfigPage() {
             })
             setIsProviderDialogOpen(false)
             setProviderForm({
-                providerName: "zhipu",
+                providerName: "deepseek",
                 apiKey: "",
                 baseUrl: "",
                 visionModel: "",

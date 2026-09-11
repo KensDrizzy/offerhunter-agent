@@ -355,14 +355,6 @@ wx:
 ```yaml
 spring:
   ai:
-    zhipuai:
-      # https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys
-      # api-key 使用你自己申请的进行替换；如果为了安全考虑，可以通过启动参数进行设置
-      api-key: beb8fadc85(省略)bdFN8mqp
-      multi-model: GLM-4V-Flash
-      chat:
-        options:
-          model: GLM-4-Flash
     spark:
       # https://console.xfyun.cn/services/cbm
       # api-key 使用你自己申请的进行替换；如果为了安全考虑，可以通过启动参数进行设置
@@ -388,6 +380,8 @@ spring:
           model: qwen-plus-2025-09-11
 ```
 
+求职派内置的 DeepSeek、硅基流动、阶跃星辰供应商不在 `spring.ai.*` 下，而是配置在 `agent.ai.providers` 下；其中 DeepSeek 复用 OpenAI 兼容协议，`api-style` 为 `openai`，对应的 `base-url` 是 `https://api.deepseek.com`、`completions-path` 是 `/chat/completions`。生产环境推荐直接在后台「LLM供应商」页面维护 API Key、Base URL 和模型清单，具体步骤见 `03-✅求职派大模型-DeepSeek接入.md`。
+
 
 #### 5.2 启动命令传入
 除了直接在配置文件中写上真实的api-key之外，我们还可以通过启动命令传参的方式，将需要的api-key传递给应用，此时我们需要修改 `launch.sh` 脚本
@@ -398,7 +392,7 @@ function run() {
   echo "nohup java -server -Xms1g -Xmx1g -Xmn512m -XX:NativeMemoryTracking=detail -XX:-OmitStackTraceInFastThrow -jar ${JAR_NAME} > /dev/null 2>&1 &"
   echo "==========="
   # ms 堆大小  mx 最大堆大小  mn 新生代大小
-  nohup $JAVA_HOME/bin/java -server -Dspring.devtools.restart.enabled=false -Xms1g -Xmx1g -Xmn256m -XX:NativeMemoryTracking=detail -XX:-OmitStackTraceInFastThrow -jar ${JAR_NAME} --zhipuai-api-key=3ae5a2de7fd(省略)1bOt89B --spark-api-key=AlEFHiNSd(省略)gLvzJc --dashscope-api-key=sk-003a(省略)2702a4 > /dev/null 2>&1 &
+  nohup $JAVA_HOME/bin/java -server -Dspring.devtools.restart.enabled=false -Xms1g -Xmx1g -Xmn256m -XX:NativeMemoryTracking=detail -XX:-OmitStackTraceInFastThrow -jar ${JAR_NAME} --spark-api-key=AlEFHiNSd(省略)gLvzJc --dashscope-api-key=sk-003a(省略)2702a4 > /dev/null 2>&1 &
   echo $! 1> pid.log
 }
 ```
@@ -408,7 +402,6 @@ function run() {
 这种方案则是将api-key 设置为系统的环境变量，然后求职派在启动之后从环境变量来读取对应的配置
 
 ```bash
-echo 'export zhipuai-api-key=3ae5a2de7fd(省略)1bOt89B' >> ~/.bashrc
 echo 'export spark-api-key=AlEFHiNSd(省略)gLvzJc' >> ~/.bashrc
 echo 'export dashscope-api-key=sk-003a(省略)2702a4' >> ~/.bashrc
 source ~/.bashrc
@@ -416,13 +409,13 @@ source ~/.bashrc
 
 
 :::warning
-说明：求职派配置的apiKey，采用 ${zhipuai-api-key} 占位符方案，Spring Boot 会按照以下优先级顺序来解析这个属性值：
+说明：求职派配置的apiKey，采用 ${spark-api-key} 占位符方案，Spring Boot 会按照以下优先级顺序来解析这个属性值：
 
-+ 环境变量：可以设置名为 zhipuai-api-key 的环境变量
-+ JVM 系统属性：可以通过 -Dzhipuai-api-key=xxx 设置
-+ 操作系统环境变量：在 Linux/Mac 中 export ZHIPUAI_API_KEY，在 Windows 中 set ZHIPUAI_API_KEY=xxx
++ 环境变量：可以设置名为 spark-api-key 的环境变量
++ JVM 系统属性：可以通过 -Dspark-api-key=xxx 设置
++ 操作系统环境变量：在 Linux/Mac 中 export SPARK_API_KEY，在 Windows 中 set SPARK_API_KEY=xxx
 + application.properties 或 application.yml 文件中的属性
-+ 命令行参数：如 --zhipuai-api-key=xxx
++ 命令行参数：如 --spark-api-key=xxx
 
 :::
 

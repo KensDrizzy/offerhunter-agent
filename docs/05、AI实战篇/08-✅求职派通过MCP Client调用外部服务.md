@@ -145,24 +145,27 @@ spring:
 
 
 ### 3.MCP Client注入为大模型默认工具
-求职派默认使用智谱的免费大模型，智谱支持 Function Calling，因此可以直接体验 MCP Server 的能力
+求职派默认使用 DeepSeek V4.1 Flash，它支持 Function Calling，因此可以直接体验 MCP Server 的能力
 
 
 ![](https://cdn.nlark.com/yuque/0/2025/png/35158118/1754447411947-f3c36f46-6d7e-44eb-bc6a-7872b47c0c53.png)
 
 ```java
-public ZhiPuOcChatModel(ZhiPuAiChatModel zhiPuAiChatModel, List<McpAsyncClient> mcpClients) {
-    this.zhiPuAiChatModel = zhiPuAiChatModel;
+public DeepSeekOcChatModel(ModelProviders modelProviders, List<McpAsyncClient> mcpClients) {
+    this.modelProviders = modelProviders;
+    this.mcpClients = mcpClients;
+}
 
-    chatClient = ChatClient.builder(zhiPuAiChatModel)
+private ChatClient buildClient(ModelConfig.ModelType type) {
+    ChatClient.Builder builder = ChatClient.builder(resolveChatModel(type))
             .defaultSystem(GATHER_SYSTEM_PROMPT)
             .defaultOptions(ChatOptions.builder().stopSequences(Collections.emptyList()).build()) // 取消默认停止符
-            .defaultAdvisors(new SimpleLoggerAdvisor())
-            // 将MCP Client 注册为工具
-            .defaultToolCallbacks(new AsyncMcpToolCallbackProvider(mcpClients))
-            .build();
-
-    // 图片理解模型，省略...
+            .defaultAdvisors(new SimpleLoggerAdvisor());
+    if (!CollectionUtils.isEmpty(mcpClients)) {
+        // 将MCP Client 注册为工具
+        builder.defaultToolCallbacks(new AsyncMcpToolCallbackProvider(mcpClients));
+    }
+    return builder.build();
 }
 ```
 

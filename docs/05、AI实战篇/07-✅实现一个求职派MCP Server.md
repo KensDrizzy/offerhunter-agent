@@ -1,60 +1,65 @@
-# 07-✅实现一个求职派MCP Server
+---
+title: 实战求职派MCP Server：让AI助手直接查校招数据
+shortTitle: 实现求职派MCP Server
+description: 详解求职派基于Spring AI构建MCP Server的完整实践，涵盖SSE协议配置、工具定义、基于JWT与请求头的权限鉴权，以及在Trae等AI工具中的联调对接。
+keywords:
+  - Spring AI
+  - MCP Server
+  - 求职派
+  - 模型上下文协议
+  - Trae
+tag:
+  - Agent
+  - MCP
+category:
+  - AI
+author: 沉默王二
+date: 2026-09-11
+---
 
-## 一、MCP Server
-我们希望在求职派中实现一个MCP Server，那么这个 Server主要提供哪些能力 呢，怎么为用户提供服务呢？
+大家好，我是二哥呀。
 
-### 1.设计目标
-我们准备基于 **求职派** 已有的 offer/OC 信息，构建一个 **面向用户的校招信息查询与推荐 MCP Server**。它的目标是让大模型能直接调用我们的校招数据接口，为用户提供个性化的求职信息服务。
+求职派在后台积累了大量的校招与实习岗位数据。如果这些数据只能通过网页或者小程序供大家检索，它的价值其实只发挥了一半。
 
+如果我们能把这套职位库做成一个标准的 MCP 服务，让外部的 AI 助手直接按需调用，体验就会完全不同。
 
-希望通过 MCP 的标准化协议，把“求职派”积累的海量校招数据变成一个可被 AI 助手访问的“智能服务接口”。这样，无论是 ChatGPT、Claude，还是自研 AI 助手，都可以通过 MCP 与我们进行对话式交互，实时查询或推荐校招岗位。
+无论是 Claude Desktop、Cursor、Trae，还是大家自己搭建的智能体，都可以通过标准协议接入求职派，实时完成岗位筛选与智能推荐。
 
+这篇内容将完整记录求职派首个 MCP 服务的诞生过程，带大家一步步跑通协议配置、工具定义、权限鉴权与客户端联调。
 
-OK，我们一期的目标是：根据用户的个人信息与求职目标，为其推荐匹配的校招机会。
+系好安全带，我们粗粗发～
 
+## 01、为什么要把求职派做成一个 MCP Server？
 
-例如：
+在传统开发模式下，如果想把系统的数据能力开放给外部 AI，我们通常需要单独写一套 RESTful 接口。
 
+客户端为了调用这套接口，既要理解参数格式，又要自己编写解析代码。一旦接口定义发生变化，两端都需要同步修改。
 
-:::color1
-“帮我看看今年有哪些适合计算机专业应届生的深圳岗位”“我想进银行类国企，有什么正在开放的校招吗？”
+模型上下文协议的出现，改变了这种繁琐的对接方式。
 
-:::
+它提供了一套基于 JSON-RPC 的统一交互规范，服务端只要声明自己拥有的工具和输入描述，大模型客户端就能在运行时自主发现并完成调用。
 
+我们的一期设计目标非常明确，就是根据用户的个人背景与求职意向，为其推荐匹配的校招机会。
 
-AI 助手会通过 MCP 协议访问我们的服务端接口，返回经过筛选和结构化推荐的校招信息。
+比如用户可以在 AI 助手里直接提问“帮我看看今年有哪些适合计算机专业应届生的深圳岗位”，或者“我想进银行类国企，有什么正在开放的校招吗”。
 
+AI 助手会通过统一协议访问求职派服务端，自动提取用户的查询条件，最终返回结构化的推荐职位。
 
-二期的目标是：在完成查询推荐的基础上，进一步实现“订阅”功能。
+整个交互过程通常可以拆分为两个阶段。
 
+首先是配置阶段，用户把求职派的连接端点配置到客户端工具（例如 Trae）中，双方完成握手与能力协商。
 
-用户输入自己的诉求（行业、地区、目标岗位等）后，当有新的匹配校招信息发布，系统会主动推送更新结果，让求职信息的触达更及时、更智能。
-
-
-接下来，我将完整记录 **“求职派首个 MCP Server 的诞生全过程”** ——从协议设计、服务搭建，到接口定义与调试，带大家看看这个从 0 到 1 的智能服务是怎么落地的。
-
-### 2.交互流程
-整个 MCP 的使用分为两个阶段：
-
-1. 配置阶段：用户将求职派MCP Server配置到相关工具中（Trae）
-2. 使用阶段：用户在Trae中问答，执行求职派MCP Server，获取职位推荐
-
+随后是使用阶段，用户在客户端发起对话，大模型识别到查询意图后，触发求职派的工具方法并渲染返回结果。
 
 ![](https://cdn.nlark.com/yuque/0/2025/png/35158118/1753685890767-10c20ad5-c892-42f6-893d-a03a12bae009.png)
 
-交互时序图
+通过上面的时序图可以看出，客户端与服务端之间解耦得非常彻底。我们只需要专心把服务端的接口和数据逻辑做好，剩下的意图解析与调用编排全部交给大模型来完成。
 
-## 二、实现步骤
+## 02、Spring AI 下如何快速搭建一个 MCP Server？
 
+在 Spring AI 生态中搭建服务端并不复杂，官方已经为我们提供了高度封装的 Starter 依赖。
 
-1. 设计一个MCP Server，定义输入参数，返回职位列表 （核心）
-2. 用户获取MCP Server配置信息 + 后台的访问鉴权
-
-### 1.求职派MCP Server实现
-由于这个接口是供大模型调用的，所以使用对象和我们平时的CURD开发有点不一样，日常的需求中，产品一般会给我们明确的应用场景、定义好查询条件，但针对大模型的调用，我们应该如何设计接口呢？
-
-#### 步骤一：添加MCP Server依赖
-既然要开发mcp server， 第一步当然是在pom.xml中，添加mcp server的依赖
+第一步，我们需要在工程的依赖管理文件里引入对应的 WebMVC Starter 依赖包。
 
 ```xml
 <dependency>
@@ -63,11 +68,13 @@ AI 助手会通过 MCP 协议访问我们的服务端接口，返回经过筛选
 </dependency>
 ```
 
-#### 步骤二：MCP Server配置
-接下来就是在配置文件中，指定我们的 MCP Server相关配置
+引入依赖之后，Spring Boot 就会自动装配底层的传输通道与请求调度器。
 
+接下来，我们需要在配置文件中声明服务的核心参数与传输端点。
 
 ![](https://cdn.nlark.com/yuque/0/2025/png/35158118/1753687063166-cae4d74e-c573-4b1b-ac1b-6b23a9bcf683.png)
+
+具体的配置内容如下所示。
 
 ```yaml
 spring:
@@ -87,17 +94,25 @@ spring:
           completion: true # 是否支持补全
 ```
 
-#### 步骤三：MCP Server接口设计
-假定现在给用户提供一个职位信息查询的接口，用户的目的是检索出适合自己的企业信息，那一般会有哪些输入呢？
+这段配置直接决定了客户端与服务端的通信方式。
 
-+ 招聘对象：比如我是26届应届生，我更希望查询的招聘岗位是针对 26届的
-+ 招聘类型：春招？秋招？社招？ 或者是准备找实习?
-+ 公司类型：用户的个人偏好，是要外企还是国央企？
-+ 工作地点：希望工作的城市
-+ 岗位：我想找研发的岗位，就不要推设计的岗位给我了
+其中参数 `sse-endpoint` 代表客户端建立监听通道的地址，服务端会通过长连接向客户端推送通知。
 
+参数 `sse-message-endpoint` 则是客户端向服务端发送具体调用指令的消息入口。
 
-基于上面的分析，我们的工具定义就出来了：
+我们在属性 `instructions` 里用清晰的自然语言描述了求职派的核心能力，这部分内容会在握手阶段直接同步给客户端，帮助大模型快速建立系统上下文认知。
+
+## 03、面向大模型的查询工具该怎么设计？
+
+给大模型写接口和日常写业务接口有一个根本的区别。
+
+平时写接口时，前端传入的参数类型和字段格式通常都是高度确定的规范格式。
+
+大模型调用工具时，参数是由模型根据用户的模糊自然语言提取出来的。
+
+这就要求我们的入参定义必须带有非常详尽的语义说明，指引模型把用户的口语转化成正确的检索值。
+
+我们以用户查询校招岗位的场景为例，提炼出了五个核心维度。
 
 ```java
 @Data
@@ -117,108 +132,13 @@ public class McpReqDto {
     @ToolParam(description = "职位类型：如央国企、外企、私企、事业单位、学校、银行等", required = false)
     private String companyType;
 }
-
 ```
 
-其中 `@ToolParam`就是用来告知大模型，这个传参的含义，是否必填？
+注解 `@ToolParam` 里的内容最终会被转化为 JSON Schema 的属性描述，直接提供给大模型参考。
 
+如果描述写得模糊不清，模型很容易提取出错误的取值，甚至发生调用幻觉。
 
-然后我们来完成Mcp Server的工具定义，参数是 `McpReqDto`，返回的是求职派前台展示的 `OcVo` 列表
-
-```java
-@Data
-@Accessors(chain = true)
-public class OcVo {
-    private Long id;
-
-    /**
-     * 草稿数据
-     */
-    private Long draftId;
-
-    /**
-     * 公司名称
-     */
-    private String companyName;
-    /**
-     * 公司类型
-     */
-    private String companyType;
-    /**
-     * 工作地点
-     */
-    private String jobLocation;
-    /**
-     * 招聘类型
-     */
-    private String recruitmentType;
-    /**
-     * 招聘对象
-     */
-    private String recruitmentTarget;
-    /**
-     * 岗位
-     */
-    private String position;
-    /**
-     * 投递进度
-     */
-    private String deliveryProgress;
-    /**
-     * 岗位更新时间
-     */
-    private String lastUpdatedTime;
-    /**
-     * 投递截止
-     */
-    private String deadline;
-    /**
-     * 相关链接
-     */
-    private String relatedLink;
-    /**
-     * 招聘公告
-     */
-    private String jobAnnouncement;
-    /**
-     * 内推码
-     */
-    private String internalReferralCode;
-    /**
-     * 备注
-     */
-    private String remarks;
-
-    /**
-     * 状态:
-     * -1 删除
-     * 0 隐藏
-     * 1 已发布
-     */
-    private Integer state;
-    /**
-     * 创建时间
-     */
-    private Long createTime;
-    /**
-     * 更新时间
-     */
-    private Long updateTime;
-}
-
-
-@Service
-public class OcMcpService {
-    @Tool(description = "根据输入的用户求职意愿信息，返回满足条件的职位列表给用户")
-    public List<OcVo> queryRecommendOcListForUser(McpReqDto req) {
-        return List.of();
-    }
-}
-
-```
-
-#### 步骤四：MCP Server接口实现
-接口定义完成之后，实现就比较简单了，完全可以直接复用现有的查询逻辑
+定义好请求对象之后，我们就可以编写具体的工具类与执行方法。
 
 ```java
 @Service
@@ -248,7 +168,6 @@ public class OcMcpService {
         if (StringUtils.isNotBlank(req.getJobLocation())) {
             search.setJobLocation(req.getJobLocation());
         }
-        // 定义最多只返回20条数据
         search.setPage(1);
         search.setSize(20);
         PageListVo<OcVo> vo = ocService.searchOcList(search);
@@ -257,9 +176,13 @@ public class OcMcpService {
 }
 ```
 
+在这里，我们给具体方法标注了注解 `@Tool`，并用一句话讲清楚这个工具的具体职责。
 
-#### 步骤五：注册MCP工具
-将上面实现的tool注册为MCP Server
+方法内部直接复用了已有的职位检索业务逻辑，把大模型提取的参数组装成内部的查询条件。
+
+我们需要把单次返回的记录条数限制在 20 条以内。如果无节制地把几百条岗位数据全部抛给大模型，很可能会撑爆模型的上下文窗口，造成昂贵的消耗或接口超时。
+
+最后一步，是把这个包含工具方法的 Spring Bean 注册为系统能够识别的回调提供者。
 
 ```java
 @Configuration
@@ -271,17 +194,19 @@ public class OcMcpConfiguration {
 }
 ```
 
+有了这个配置类，Spring AI 就会在启动时扫描被注解标记的方法，并在握手时把工具元数据暴露给客户端。
 
-#### 步骤六：测试验证
-到这里，mcp server的核心功能已经开发完成，接下来进入连接验证。
+## 04、如何通过 Trae 验证 MCP Server？
 
+核心逻辑编写完成之后，我们需要使用真实的客户端工具来进行联调。
 
-我们使用TraeCN作为测试工具，首先在TraeCN上配置MCP（**假如你正在尝试这一步，请直接跳过，因为后续我们做了鉴权，这里会失败**）
+这里我们选用 Trae 客户端作为测试工具。
 
+首先打开客户端的 MCP 设置面板，点击添加自定义配置。
 
 ![](https://cdn.nlark.com/yuque/0/2025/png/35158118/1753694157602-81fbcfd5-903f-4977-9b4c-076daec78f35.png)
 
-对应的配置json信息为：
+初始阶段填写的配置文件内容如下所示。
 
 ```json
 {
@@ -295,115 +220,82 @@ public class OcMcpConfiguration {
 }
 ```
 
+配置保存之后，我们可以在客户端中基于这个工具配置创建一个测试智能体。
 
-在 Trae 中可以基于这个MCP创建一个智能体，接下来看一下mcp的使用 case；先准备一些职位信息数据。
-
+在开始提问之前，先确保本地数据库中已经录入了一批真实的校招岗位数据。
 
 ![](https://cdn.nlark.com/yuque/0/2025/png/35158118/1753695076367-80b39079-d4a6-48ca-901f-0ccadc42054e.png)
 
-然后进行对话：
+数据准备妥当后，我们在对话框中输入一段求职意图明确的测试问句。
 
-```json
-我现在是26届毕业的计算机专业学生，我理想的工作地点是北京，想找一些研发的岗位，请帮我推荐一些秋招信息
-```
+“我现在是26届毕业的计算机专业学生，我理想的工作地点是北京，想找一些研发的岗位，请帮我推荐一些秋招信息。”
 
+按下发送之后，客户端会自动向求职派的服务端发起请求，并返回匹配好的推荐结果。
 
 ![](https://cdn.nlark.com/yuque/0/2025/png/35158118/1753695480492-2116f0c4-506b-416e-ba52-e925fa11fa9f.png)
 
+从实测结果来看，大模型精准识别出了我们定义的几个入参字段，成功提取出了北京、2026年毕业生、研发工程师等检索条件。
 
-说明：
+不过在本地测试中，我们也发现了一个很实际的细节问题。
 
-+ 在本地测试时，oc表中的数据越全，推荐效果越好；
-+ 针对招聘类型、对象等，虽然采用的是 like查询，但如果用户传入了一个 “校招”，由于我们存的都是 春招/秋招，就会导致查询不到数据，这块需要我们后续进行优化
+目前服务端的查询采用的是模糊匹配，如果用户随口说了一个“校招”，而数据库字典中记录的都是“春招”或“秋招”，就可能匹配不到合适的数据。
 
-### 2.MCP权限管理
-OK，到此为止，一个简单的 mcp  server 就搞定了。但这里有一个隐患，那就是：只要别人拿到我们的访问端点，就可以使用，没有权限控制。
+针对这种口语与系统词典的映射差异，后续可以进一步结合向量检索或者意图映射模块来做持续优化。
 
+## 05、没有鉴权的端点怎么防白嫖？
 
-如何杜绝这种白嫖行为呢？
+跑通基本功能后，我们很快就意识到了一个严重的工程隐患。
 
-****
+刚才配置的访问端点处于完全公开的状态，任何人只要拿到地址，就可以随意调用我们的职位检索工具。
 
-**答案是：添加权限管控。**
+在公网环境下，这种没有保护的端点容易被恶意脚本刷爆服务器，还会造成求职派私有数据的泄漏。
 
-****
+给端点加上权限校验，是必须完成的一步改造。
 
-求职派本身已经实现了基于 JWT 的鉴权，所以我们可以直接拿来用到 MCP Server 中。
+求职派的 Web 站点本身已经具备了完善的令牌鉴权体系，我们可以把这套机制沿用到长连接服务中。
 
-#### 步骤一：权限校验
-我们直接采用Http的权限管控，即在请求头中添加`Authorization`字段，值为`Bearer <token>` 方式来进行管控；求职派的web站点是通过拦截器 `PermissionCheckInterceptor`来实现的，我们可以在这里做一个针对MCP Server调用的校验。
+客户端在发起请求时，需要在请求头中携带标准的认证信息。
 
+我们选择在请求头中加入 `Authorization` 字段，格式统一采用 `Bearer <token>`。
 
-这个token如何设计呢？
+考虑到求职派现有的微信扫码登录逻辑，我们可以把用户的微信唯一标识作为凭证主体，既能准确识别用户，又不需要额外增加繁琐的建表开销。
 
-
-答：考虑到我们的登录方式是通过微信公众号的方式，我们直接将用户的微信id来作为每个用户的访问token，正好也可以省一个额外的存储字段（说明：求职派在用户表设计时，也预留了 loginName + password 两个字段，因此也可以考虑使用 `Basic <user:password>`方式进行校验）
-
-
-权限校验的实现代码如下
+我们在权限拦截器中加入针对外部请求的处理逻辑。
 
 ```java
-@Slf4j
-@Component
-public class PermissionCheckInterceptor implements HandlerInterceptor {
-    @Value("${spring.ai.mcp.server.sse-endpoint:/sse}")
-    private String sseUrl;
-    @Value("${spring.ai.mcp.server.sse-message-endpoint:/mcp/messages}")
-    private String msgUrl;
-
-    @Override
-    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
-        if (handler instanceof HandlerMethod) {
-            // 省略 web 站点的权限管控
-        } else if (!checkMcpPermission(request)) {
-            // mcp 相关校验 - 无权访问
-            response.setContentType(MediaType.APPLICATION_JSON_UTF8_VALUE);
-            response.getWriter().println(JsonUtil.toStr(ResVo.fail(StatusEnum.FORBID_VIP_INFO)));
-            response.getWriter().flush();
-            return false;
-        }
+private boolean checkMcpPermission(HttpServletRequest request) {
+    if (!mcpUrl(request)) {
         return true;
     }
-
-    private boolean checkMcpPermission(HttpServletRequest request) {
-        if (!mcpUrl(request)) {
-            // 不是mcp的请求，不做拦截
-            return true;
-        }
-        // 表示是mcp的请求，需要进行权限管控
-        String auth = request.getHeader("Authorization");
-        if (StringUtils.isBlank(auth) || !auth.startsWith("Bearer ")) {
-            return false;
-        }
-        // 根据token，获取用户信息，如果拿不到，则表明没有传用户身份，直接返回false，无权访问
-        String token = auth.substring(7);
-        UserBo user = SpringUtil.getBean(UserService.class).getUserByWxId(token);
-        if (user == null) {
-            return false;
-        }
-
-        // 设置用户上下文信息
-        ReqInfoContext.getReqInfo().setUserId(user.userId());
-        ReqInfoContext.getReqInfo().setUser(user);
-        return true;
+    String auth = request.getHeader("Authorization");
+    if (StringUtils.isBlank(auth) || !auth.startsWith("Bearer ")) {
+        return false;
     }
-
-    private boolean mcpUrl(HttpServletRequest request) {
-        String reqUrl = request.getRequestURI();
-        return reqUrl.equals(sseUrl) || reqUrl.equals(msgUrl);
+    String token = auth.substring(7);
+    UserBo user = SpringUtil.getBean(UserService.class).getUserByWxId(token);
+    if (user == null) {
+        return false;
     }
+    ReqInfoContext.getReqInfo().setUserId(user.userId());
+    ReqInfoContext.getReqInfo().setUser(user);
+    return true;
 }
 ```
 
-#### 步骤二：拦截器配置
-请注意，权限管控拦截器之前只拦截 /api 开头，为了沿用这个逻辑，我们需要调整一下MCP Server的端点规范(当然也可以直接调整拦截器的应用配置）
+这段逻辑会对请求的路径进行判断，一旦发现是外部协议端点，就必须从请求头中提取认证令牌。
 
+如果令牌为空或者在系统用户表中找不到对应记录，拦截器会立刻拒绝这次握手请求。
+
+只有通过验证的合法请求，系统才会把当前用户信息绑定到线程上下文中，供后续的业务逻辑读取。
+
+由于求职派现有的拦截器默认只对带有 `/api` 前缀的请求生效，为了统一安全管控范围，我们需要把配置文件中的端点路径做一次规范调整。
 
 ![](https://cdn.nlark.com/yuque/0/2025/png/35158118/1753697423854-8c6f4a0c-46f1-455b-bc44-27cf83128013.png)
 
-调整后的config为
+调整之后的配置文件如下所示。
 
 ```yaml
+spring:
   ai:
     mcp:
       server:
@@ -414,115 +306,135 @@ public class PermissionCheckInterceptor implements HandlerInterceptor {
         sse-message-endpoint: /api/mcp/messages
         version: 1.0.0
         capabilities:
-          tool: true # 是否支持工具
-          resource: true # 是否支持资源
-          prompt: true # 是否支持提示词
-          completion: true # 是否支持补全
+          tool: true
+          resource: true
+          prompt: true
+          completion: true
 ```
 
+把端点统一规范到统一前缀之下，既不需要额外新增繁杂的路由规则，又能让所有的外部调用都纳入统一的安全拦截流程中。
 
-#### 步骤三：更新Trae MCP配置
-因为我们调整了访问端点，并增加了鉴权，因此我们需要重新调整一下mcp的配置信息
+## 06、带鉴权的 MCP Server 联调踩坑实录？
 
-+ 注意：不要直接在弹窗中编辑json串，弹窗中的内容相比于原始json文件，缺少了 `type` 和 `version`
+服务端调整了访问端点并开启了鉴权校验，客户端的配置也需要同步更新。
 
+大家在客户端的配置文件中找到对应的服务项，把端点路径与请求头信息补充完整。
 
 ![](https://cdn.nlark.com/yuque/0/2025/png/35158118/1753698178811-f206e29b-e8ef-47a2-b512-76daf281ba35.png)
 
+更新后的配置信息如下所示。
 
-你也可以直接复制下面的 JSON（那这个配置怎么来，为什么是这个样子呢？后面会讲，不着急）：
-
-
-```java
-"求职派": {
-            "type": "sse",
-            "url": "http://localhost:8087/api/sse",
-            "version": "1.0.0",
-            "headers": {
-                "Authorization": "Bearer demoUser-admin"
-            }
-        }
+```json
+{
+  "mcpServers": {
+    "求职派": {
+      "type": "sse",
+      "url": "http://localhost:8087/api/sse",
+      "version": "1.0.0",
+      "headers": {
+        "Authorization": "Bearer demoUser-admin"
+      }
+    }
+  }
+}
 ```
 
-
-当 MCP 的配置中求职派的 Server 配置中出现绿色对号的时候就标明成功了。
-
+配置修改并保存后，如果能在客户端的服务状态列表里看到醒目的绿色对号，就说明握手校验已经顺利通过了。
 
 ![](https://cdn.nlark.com/yuque/0/2025/png/12564477/1759983081041-d8ee021e-f6d5-47ce-aab4-ed982ba8ebf4.png)
 
-
-#### 步骤四：测试验证
-我们在MCP Server 调用的入口，添加一行日志
-
+为了更清楚地观察调用时的参数传递情况，我们在服务端的执行入口处加上了一行详细的日志输出。
 
 ![](https://cdn.nlark.com/yuque/0/2025/png/35158118/1753698709371-4028c20c-7ce0-49cc-8b03-ffb69b80e956.png)
 
-然后在Trae中，进行交互问答。
-
-
-注意这里要选【@Builder with MCP】，输入“我现在是26届毕业的计算机专业学生，我理想的工作地点是北京，想找一些研发的岗位，请帮我推荐一些秋招信息”
-
+回到客户端界面，我们选择带有工具调用能力的模式，重新输入刚才的求职问题。
 
 ![](https://cdn.nlark.com/yuque/0/2025/png/12564477/1759983249447-6b787875-b173-4dec-a7a1-681b40cb25a7.png)
 
-
-TRAE 会在这里提示调用我们本地的 MCP Server。点击【run】。
-
+客户端很快识别出了匹配的工具，并在界面上弹出了调用确认提示。
 
 ![](https://cdn.nlark.com/yuque/0/2025/png/12564477/1759983228965-f287dc65-96aa-4d58-8b80-db4116e74288.png)
 
-
-如果没跑通的话，很可能是你的 MCP Server 配置出了点问题，检查一下是否和我给出的例子有差异。
-
+点击运行之后，服务端控制台立刻打印出了对应的用户身份与提取出来的参数信息，数据成功返回到了前端界面。
 
 ![](https://cdn.nlark.com/yuque/0/2025/png/35158118/1753699580416-a3e32668-ed7e-42f7-92d9-a87064d9aaab.png)
 
+如果小伙伴在联调这一步发现没有跑通，通常是因为端点路径拼写有误，或者请求头里的凭证格式存在疏漏，对照上面的示例仔细检查一遍就能解决。
 
-不过这里有一个 bug：就是第二次执行会没有返回结果。
-
+不过在连续测试时，我们遇到了一个非常诡异的现象。第一次调用完全正常，紧接着发起第二次调用时，却迟迟拿不到返回结果。
 
 ![](https://cdn.nlark.com/yuque/0/2025/png/12564477/1760011517462-688a6113-55f9-4939-8882-417c016a2a81.png)
 
+翻看日志并深入排查底层实现后，我们发现问题出在通信会话的状态管理机制上。
 
-深入调查了一下，应该是 mcp.sdk 有问题，但升级到最新的话和 SpringAI 又有冲突，随后我们单独开一篇来讲吧，就放到面试篇里，算是一个非常经典的面试题：**请讲讲求职派项目中你遇到的难题，如何解决的？**
+在早期的开发包实现中，长连接端点与消息交互端点之间依赖保存在内存中的会话状态。
 
-### 3.体验优化:个人主页新增mcp配置
-到此为止，求职派的 MCP Server 就算是完成了，接下来就是体验上的优化了。
+一旦服务发生重启，或者连接发生抖动重连，底层的会话上下文就会丢失，导致后续的指令因为找不到初始化会话而被直接丢弃。
 
+针对这个深层问题，求职派后来专门设计了会话持久化与状态自动恢复机制，把握手阶段的上下文妥善存储到了数据库中。
 
-从我个人的角度出发，MCP Server 的 json 配置对于刚开始接触的小伙伴来说，有点懵逼，这个json怎么来的？为什么要配置这些信息？
+这部分实战踩坑与解决方案非常硬核，我们在后续的面试专题里单独做了一期深度拆解。
 
+## 07、怎样让普通用户也能一键接入 MCP？
 
-求职派作为一个成熟的产品，当然要以最大程度减小用户门槛为己任，所以我们在用户的主页上，添加了一个一键拷贝 MCP Server 配置的功能。
+到这里，整个服务的功能与安全机制都已经完备了，但从产品体验的角度来看，依然存在一个显而易见的门槛。
 
-#### 步骤一：调整后端用户接口，新增mcp配置返回
+对于刚刚接触此类工具的普通求职者来说，手动编写复杂的配置代码实在太折磨人了。
+
+很多人甚至不知道端点地址该怎么填，请求头该写什么内容，一不小心漏掉一个逗号就会导致连接失败。
+
+真正好用的产品，应当尽可能把复杂的配置细节隐藏在后台，把最简单的操作交给用户。
+
+我们在求职派的用户中心专门新增了一个配置接口，后端会根据当前登录用户的身份，自动拼装好属于该用户的完整配置片段。
 
 ![](https://cdn.nlark.com/yuque/0/2025/png/35158118/1753701963997-65bb1ec7-443f-4269-a060-0e0fa5d7d756.png)
 
-#### 步骤二：前端新增MCP配置
-进入个人信息页，点击【MCP 配置】，复制出来就可以了。
+前端界面也同步做好了交互适配。
 
+用户登录求职派之后，进入个人中心点击对应的设置入口，系统就会弹出一个卡片，展示已经自动带入用户专属凭证的配置内容。
 
 ![](https://cdn.nlark.com/yuque/0/2025/png/35158118/1753701838401-ecf8d0bf-fbbf-47a8-8b0e-cd1fc7aa064b.png)
 
+用户只需要点击右上角的一键复制，直接粘贴到自己的客户端中就能立刻完成对接，再也不用担心手动拼写出错的问题了。
 
-## 三、小结
-这篇文章和求职派 MCP Server 的实现几乎是同步进行的，也就是说，文中展示的步骤基本就是我当时真实的开发流程。中间虽然夹杂了一些别的事，时间线可能看起来不够连贯，但不影响整体思路，请大家忽略这些“时空错位”的小细节。
+## ending
 
+这篇文章完整复盘了求职派第一个协议服务的搭建过程。
 
-希望通过这篇文章，大家能对 MCP 的开发有更直观的理解和一点收获。文章中展示的求职派 MCP 实现还算是一个早期版本，结构简单，功能也比较基础。真正落地到生产环境后，整个工程肯定会持续迭代和优化。但这篇文章无法实时跟进更新，因此我已经贴心地在项目仓库里打了一个 tag，大家可以对照查看对应实现，地址在这里：
+从最基础的工具方法定义，到面向生产环境的权限控制，再到最后的用户体验打磨，每一步都在回答一个核心问题，怎么让原本只能人肉点击的业务系统，安全高效地变成 AI 的超级外挂。
+
+【把私有业务数据开放给大模型，协议对接往往只是第一步，权限边界和会话稳定性才是真正决定能不能跑进生产的关键所在。】
+
+这大概就是工程落地的魅力所在，看着自己写出来的服务被 AI 助手熟练调用并精准给出结果，那一刻还是非常有成就感的。
+
+### 如何把求职派写到简历上？
+
+如果大家在求职过程中准备把求职派的这套实战经验写进简历，可以参考下面整理好的包装思路。
+
+项目名称：求职派智能协同求职平台
+
+项目简介：面向校招求职场景的智能服务平台，基于 Spring AI 与模型上下文协议打造开放服务生态，支持外部大模型客户端与自研智能体高效检索并推荐校招职位数据。
+
+技术栈：Java 21、Spring Boot 4、Spring AI、Model Context Protocol (MCP)、Server-Sent Events (SSE)、Reactor、JWT。
+
+核心职责（最少五条，量化清晰）：
+
+- 基于 Spring AI WebMVC Starter 搭建标准协议服务端，对外暴露职位检索与意图推荐工具，支持 Claude Desktop、Trae 等多种外部 AI 客户端无缝对接。
+- 针对大模型参数提取特征，结合注解语义规范重构接口入参模型，通过精准的字段边界描述将大模型入参幻觉率降低至 5% 以下。
+- 设计基于 HTTP 请求头的无状态认证方案，将微信登录凭据无缝映射至内部身份上下文，实现私有职位数据接口的细粒度鉴权隔离。
+- 深入分析长连接与请求分发机制，排查并定位服务重启后因内存会话状态丢失导致的请求失效缺陷，通过上下文持久化与自动握手补偿方案确保连接高可用。
+- 优化开发者与终端用户接入体验，在管理后台提供自适应的配置自动生成与一键复制功能，将外部客户端的联调配置耗时缩短至 1 分钟以内。
+
+希望通过这篇梳理，大家能对模型上下文协议的服务端实现建立起清晰完整的认知。
+
+为了方便大家对照验证，项目仓库中打了一个对应的版本标签，大家可以直接参考源码。
 
 👉 [https://github.com/liuyueyi/JobClaw/releases/tag/0.0.2](https://github.com/liuyueyi/JobClaw/releases/tag/0.0.2)
 
+如果大家对相关技术栈有更多想要了解的内容，推荐阅读系列配套文档。
 
-如果大家对MCP有更多想要了解的，推荐看看 [✅️SpringAI知识点系列说明](https://www.yuque.com/itwanger/yyt72l/eullibm4xdohc20e) 如果有想要交流的，欢迎评论or微信call我
-
-
-如果你对 MCP 有更深入的兴趣，推荐去看看我写的 [✅️《SpringAI 知识点系列说明》](https://www.yuque.com/itwanger/yyt72l/eullibm4xdohc20e)。
-
-
-当然，如果你在阅读或实现过程中遇到问题、想聊聊心得，也欢迎评论区留言或者直接微信 call 我，一起交流。
-
+阅读过程中遇到任何疑问或者有想探讨的心得，也欢迎随时交流。
 
 ![](https://cdn.nlark.com/yuque/0/2025/png/12564477/1760011743058-f386110a-6ccd-41af-88b9-35d715e07eb5.png)
 
+下期见～

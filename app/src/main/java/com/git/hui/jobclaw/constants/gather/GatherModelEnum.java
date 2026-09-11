@@ -11,10 +11,9 @@ import lombok.Getter;
  */
 @Getter
 public enum GatherModelEnum implements StringBaseEnum {
-    ZHIPU("ZhiPu", "智谱"),
+    DEEPSEEK("DeepSeek", "DeepSeek"),
     SPARK_LITE("SparkLite", "讯飞星火"),
     CHAT_GPT("ChatGPT", "ChatGPT"),
-    DEEPSEEK("DeepSeek", "DeepSeek"),
     ALI_BAILIAN("AliBaiLian", "阿里云百炼"),
     ;
     private final String value;

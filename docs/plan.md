@@ -20,7 +20,7 @@ JobClaw 是一个基于 AI Agent 的校招信息智能管理平台，通过 IM �
 V2 版本是对 V1 的全面重构，核心目标是：
 - **模块化架构**: 将系统拆分为独立的核心模块、通道模块、模型提供者模块
 - **多通道支持**: 支持微信、钉钉、飞书等多种 IM 渠道
-- **多模型适配**: 支持 OpenAI、智谱、阿里、Anthropic 等多家大模型
+- **多模型适配**: 支持 DeepSeek、OpenAI、阿里、Anthropic 等多家大模型
 - **智能任务管理**: 实现一次性任务、周期性任务、延时任务的完整能力
 - **用户隔离**: 按用户 ID 隔离会话、任务、偏好，避免相互干扰
 
@@ -52,9 +52,9 @@ JOBCLAW_DATABASE_NAME=jobclaw-my
 
 ##### 步骤 3: 配置大模型 API Key
 
-**默认模型**: 智谱 GLM-4.7-Flash (文本) 和 GLM-4.6V-Flash (视觉)
+**默认模型**: DeepSeek V4.1 Flash（文本和视觉统一使用，多模态）
 
-启动项目后进入后台 **LLM供应商** 页面，编辑内置的 `zhipu` 供应商，填写 API Key 并保存。大模型供应商的 API Key、Base URL、API 风格和模型清单统一从后台维护，不再通过 `.env`、IDEA 启动参数或修改 `application.yml` 配置。
+启动项目后进入后台 **LLM供应商** 页面，编辑内置的 `deepseek` 供应商填写 API Key，文本对话和图片理解默认都走它。大模型供应商的 API Key、Base URL、API 风格和模型清单统一从后台维护，不再通过 `.env`、IDEA 启动参数或修改 `application.yml` 配置。
 
 #### 2.2 启动项目
 
@@ -180,8 +180,8 @@ JobClaw/
 │   ├── wechat-clawbot/  # 微信 ClawBot
 │   └── dingding/        # 钉钉
 ├── providers/        # 模型提供者
-│   ├── openai/       # OpenAI 接口风格
-│   ├── zhipu/        # 智谱
+│   ├── openai/       # OpenAI 接口风格（含 DeepSeek）
+│   ├── ali/          # 阿里百炼
 │   └── anthropic/    # Anthropic
 ├── plugins/          # 插件模块
 │   └── playwright/   # 网页抓取
@@ -256,7 +256,7 @@ JobClaw/
 ##### 模型提供者
 - [x] Providers 底层设计，支持自动扩展
 - [x] OpenAI 接口风格集成
-- [x] 智谱集成
+- [x] DeepSeek 集成
 - [x] 阿里云集成
 - [x] Anthropic 集成
 - [x] 支持模型动态切换
@@ -307,7 +307,7 @@ JobClaw/
   - [x] 查询用户偏好配置（自动脱敏）
   - [x] 修改默认模型（支持 TXT/VISION/IMAGE/VIDEO/EMBEDDING/ASR/TTS）
   - [x] 添加/更新模型提供商 API Key
-  - [x] 支持的提供商：zhipu、silicon、ali、openai、doubao 等
+  - [x] 支持的提供商：deepseek、silicon、ali、openai、doubao 等
 - [x] 动态 ChatClient 管理，根据用户偏好自动切换模型
 
 ##### 用户身份管理（2026-04-15）
@@ -824,7 +824,7 @@ JobClaw/
 - [JobRunr 文档](https://www.jobrunr.io/)
 
 #### 9.3 第三方服务
-- [智谱 API](https://open.bigmodel.cn/)
+- [DeepSeek API](https://api.deepseek.com/)
 - [OpenAI API](https://platform.openai.com/)
 - [Anthropic API](https://www.anthropic.com/)
 
@@ -839,7 +839,7 @@ JobClaw/
 | JobClawUserId | 用户在 JobClaw 系统中的唯一标识 |
 | Channel | IM 通信通道（微信、钉钉、飞书等） |
 | Agent | 具备特定业务能力的 AI 助手 |
-| Provider | 大模型提供者（OpenAI、智谱等） |
+| Provider | 大模型提供者（DeepSeek、OpenAI 等） |
 | Bus | 消息总线，基于发布/订阅模式 |
 | Task | 任务实体，分为一次性任务和周期性任务 |
 | Memory | 记忆系统，包括工作记忆、短期摘要、长期记忆 |

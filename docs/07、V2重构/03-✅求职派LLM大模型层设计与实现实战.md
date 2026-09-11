@@ -13,7 +13,7 @@
 | 厂商 | API风格 | SDK依赖 | 特点 |
 |------|---------|---------|------|
 | OpenAI | OpenAI兼容 | `spring-ai-openai` | 行业标准，广泛兼容 |
-| 智谱（ZhiPu） | 智谱自定义 | `spring-ai-zhipuai` | 国内厂商，免费额度 |
+| DeepSeek | OpenAI兼容 | `spring-ai-openai` | 默认文本与多模态模型，走OpenAI兼容协议 |
 | 阿里百炼（DashScope） | 阿里自定义 | `spring-ai-dashscope` | 支持ASR/TTS等多模态 |
 | Anthropic | Anthropic自定义 | `spring-ai-anthropic` | Claude系列模型 |
 | SiliconFlow | OpenAI兼容 | `spring-ai-openai` | 聚合平台，多模型支持 |
@@ -49,9 +49,9 @@
 │   用户偏好 → 厂商配置 → API风格 → ModelProvider → Model     │
 ├────────────────────────────────────────────────────────────┤
 │                   厂商实现层 (providers/)                     │
-│   OpenAiModelProvider  ZhiPuModelProvider  AliModelProvider │
-│         ↕                ↕                    ↕             │
-│   OpenAiChatModel    ZhiPuAiChatModel    DashScopeChatModel │
+│ OpenAiModelProvider AliModelProvider AnthropicModelProvider │
+│          ↕                  ↕                   ↕           │
+│   OpenAiChatModel   DashScopeChatModel   AnthropicChatModel │
 ├────────────────────────────────────────────────────────────┤
 │                   Spring AI 底层                             │
 │   ChatModel / EmbeddingModel / ImageModel / ...             │
@@ -79,7 +79,7 @@
 public interface ModelProvider {
     /**
      * 模型接入的API风格
-     * 如：openai, zhipu, ali, anthropic
+     * 如：openai, ali, anthropic
      */
     String apiStyle();
 
@@ -94,7 +94,7 @@ public interface ModelProvider {
 
 ### 3.2 为什么需要 apiStyle() 方法？
 
-**问题**：为什么不直接用厂商名称（如`zhipu`、`ali`）来查找Provider？
+**问题**：为什么不直接用厂商名称（如`deepseek`、`ali`）来查找Provider？
 
 **答案**：因为有些厂商的API是兼容OpenAI风格的，比如：
 - SiliconFlow：底层是OpenAI兼容接口
@@ -105,8 +105,8 @@ public interface ModelProvider {
 // 反例：硬编码厂商名称
 if (provider.equals("silicon")) {
     return openAiModelProvider.model(info);  // ← 复用OpenAI Provider
-} else if (provider.equals("zhipu")) {
-    return zhiPuModelProvider.model(info);
+} else if (provider.equals("ali")) {
+    return aliModelProvider.model(info);
 }
 ```
 
@@ -122,8 +122,8 @@ silicon:
 var modelProvider = providerMap.get(providerInfo.getApiStyle());
 // providerMap = {
 //   "openai" -> OpenAiModelProvider,
-//   "zhipu" -> ZhiPuModelProvider,
-//   "ali" -> AliModelProvider
+//   "ali" -> AliModelProvider,
+//   "anthropic" -> AnthropicModelProvider
 // }
 ```
 
@@ -155,7 +155,7 @@ public enum ModelType {
 | 厂商 | TEXT | VISION | IMAGE | EMBEDDING | ASR | TTS |
 |------|------|--------|-------|-----------|-----|-----|
 | OpenAI | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| 智谱 | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
+| DeepSeek | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
 | 阿里百炼 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 **返回 Model 接口的优势**：
@@ -227,67 +227,102 @@ public class OpenAiModelProvider implements ModelProvider {
 |------|---------|-----------------|
 | OpenAI官方 | `https://api.openai.com` | `/v1/chat/completions` |
 | SiliconFlow | `https://api.siliconflow.cn` | `/v1/chat/completions` |
-| 智谱（兼容模式） | `https://open.bigmodel.cn/api/paas/v4` | `/chat/completions` |
+| DeepSeek | `https://api.deepseek.com` | `/chat/completions` |
 
 **设计价值**：一个Provider兼容多种厂商，只需在配置文件中指定不同的baseUrl。
 
-### 4.2 ZhiPuModelProvider（智谱自定义接口）
+### 4.2 OpenAiModelProvider完整实现：DeepSeek是怎么接进来的
 
-> 注意，在SpringAI 2.0.0正式版中已移除智谱的starter
+DeepSeek没有官方Spring AI starter，但它的接口是OpenAI兼容协议，所以不需要单独写一个`DeepSeekModelProvider`：在供应商配置里声明`api-style: openai`，`ModelProviders` 就会把模型构建交给`OpenAiModelProvider`完成。
 
 ```java
-public class ZhiPuModelProvider implements ModelProvider {
-    
+public class OpenAiModelProvider implements ModelProvider {
+    private ObjectProvider<RestClient.Builder> restClientBuilderProvider;
+    private ObjectProvider<WebClient.Builder> webClientBuilderProvider;
+    private ObjectProvider<ResponseErrorHandler> responseErrorHandler;
+
+    public OpenAiModelProvider(ObjectProvider<RestClient.Builder> restClientBuilderProvider,
+                               ObjectProvider<WebClient.Builder> webClientBuilderProvider,
+                               ObjectProvider<ResponseErrorHandler> responseErrorHandler) {
+        this.restClientBuilderProvider = restClientBuilderProvider;
+        this.webClientBuilderProvider = webClientBuilderProvider;
+        this.responseErrorHandler = responseErrorHandler;
+    }
+
     @Override
     public String apiStyle() {
-        return "zhipu";  // ← 声明智谱风格
+        return "openai";  // ← 声明OpenAI风格，DeepSeek也复用这条路径
     }
 
     @Override
     public Model model(ModelConfig.ModelInfo info) {
         return switch (info.getType()) {
             case TEXT -> buildChatModel(info);
-            case VISION -> buildChatModel(info);  // ← 视觉模型也用ChatModel
+            case VISION -> buildVisionModel(info);
             case IMAGE -> buildImageModel(info);
             case EMBEDDING -> buildEmbeddingModel(info);
-            default -> throw new IllegalArgumentException("unsupported model type");
+            case VIDEO -> throw new IllegalArgumentException("unsupported model type: " + info.getType());
+            case ASR -> throw new IllegalArgumentException("unsupported model type: " + info.getType());
+            case TTS -> throw new IllegalArgumentException("unsupported model type: " + info.getType());
         };
     }
 
-    private ChatModel buildChatModel(ModelConfig.ModelInfo info) {
-        // 智谱有自己专用的API客户端
-        var zhiPuAiApi = ZhiPuAiApi.builder()
-                .baseUrl("https://open.bigmodel.cn/api/paas")  // ← 智谱固定URL
-                .apiKey(new SimpleApiKey(info.getApiKey()))
+    private Model buildChatModel(ModelConfig.ModelInfo info) {
+        var builder = OpenAiApi.builder()
+                .apiKey(info.getApiKey())
                 .restClientBuilder(restClientBuilderProvider.getIfAvailable(RestClient::builder))
                 .webClientBuilder(webClientBuilderProvider.getIfAvailable(WebClient::builder))
-                .build();
+                .responseErrorHandler(responseErrorHandler.getIfAvailable(
+                        () -> RetryUtils.DEFAULT_RESPONSE_ERROR_HANDLER));
+        if (StringUtils.isNotBlank(info.getBaseUrl())) {
+            builder.baseUrl(info.getBaseUrl());          // ← https://api.deepseek.com
+        }
+        if (StringUtils.isNotBlank(info.getPath())) {
+            builder.completionsPath(info.getPath());     // ← /chat/completions
+        }
+        OpenAiApi openAiApi = builder.build();
 
-        // 智谱专用的ChatModel
-        return new ZhiPuAiChatModel(
-                zhiPuAiApi,
-                ZhiPuAiChatOptions.builder()
-                        .model(info.getModelName())
-                        .temperature(0.7)  // ← 智谱默认温度
-                        .build(),
-                toolCallingManager,  // ← 工具调用管理器
-                retryTemplate,
-                observationRegistry,
-                toolExecutionEligibilityPredicate
-        );
+        OpenAiChatModel chatModel = OpenAiChatModel.builder()
+                .openAiApi(openAiApi)
+                .defaultOptions(OpenAiChatOptions.builder()
+                        .model(info.getModelName())      // ← deepseek-flash
+                        .maxTokens(info.getMaxTokens())
+                        .build())
+                .build();
+        if (SpringUtil.getBeanOrNull(ChatModelObservationConvention.class) != null) {
+            chatModel.setObservationConvention(SpringUtil.getBeanOrNull(ChatModelObservationConvention.class));
+        }
+        return chatModel;
     }
 }
 ```
 
 **设计要点**：
 
-**1. 为什么TEXT和VISION都用buildChatModel？**
+**1. 为什么baseUrl和completionsPath要做成配置？**
 
-因为智谱的视觉模型（GLM-4V-Flash）和文本模型（GLM-4-Flash）都使用同一个API端点，只是模型名称不同。Spring AI的`ZhiPuAiChatModel`内部会根据消息中是否包含media自动处理视觉理解。
+`OpenAiApi` 默认指向OpenAI官方地址，DeepSeek只是在供应商配置里把 `base-url` 覆盖成 `https://api.deepseek.com`、把 `completions-path` 覆盖成 `/chat/completions`。同一份`OpenAiModelProvider`代码因此可以同时服务OpenAI、DeepSeek、硅基流动等一批兼容厂商，新增厂商时只加配置、不加类。
 
-**2. 为什么需要 toolCallingManager？**
+**2. DeepSeek采集链路适配器：DeepSeekOcChatModel**
 
-智谱支持Function Call（工具调用），需要传入`ToolCallingManager`来管理工具的注册和执行。这是Spring AI的工具调用机制。
+采集链路不再依赖厂商自己的starter，而是通过项目自己的`ModelProviders`解析模型。`DeepSeekOcChatModel`实现`modelEnum()`返回`GatherModelEnum.DEEPSEEK`，`chatClient()`走`ModelType.TEXT`，`imgClient()`走`ModelType.VISION`，两条链路都从默认偏好里解析：
+
+```java
+@Override
+public GatherModelEnum modelEnum() {
+    return GatherModelEnum.DEEPSEEK;
+}
+
+private ChatModel resolveChatModel(ModelConfig.ModelType type) {
+    String selection = modelProviders.getDefaultModelSelection(type);
+    log.info("当前选中的模型为：{}", selection);
+    return (ChatModel) modelProviders.getGlobalModel(selection, type);
+}
+```
+
+**3. 为什么TEXT和VISION可以解析到同一个模型？**
+
+`application.yml`里`deepseek-flash`声明为`type: TEXT`、`multimodal: true`。`ModelProviders.assertCompatibleModelType()` 放宽了类型校验：`multimodal: true`的TEXT模型同样可以满足VISION需求，所以`text`与`vision`偏好都写`deepseek#deepseek-flash`时，两条链路拿到的是同一个模型实例。
 
 ### 4.3 AliModelProvider（阿里百炼自定义接口）
 
@@ -336,7 +371,7 @@ public class AliModelProvider implements ModelProvider {
 - `DashScopeAudioTranscriptionModel`：语音识别（ASR）
 - `DashScopeAudioSpeechModel`：语音合成（TTS）
 
-而OpenAI和智谱的Spring AI Starter没有提供这些模型的封装（虽然OpenAI官方API支持）。
+而OpenAI兼容协议这条路径没有对应的模型封装：DeepSeek、硅基流动这类供应商复用`OpenAiModelProvider`，它只实现TEXT/VISION/IMAGE/EMBEDDING四类，遇到ASR/TTS会直接抛出`IllegalArgumentException`。
 
 **设计价值**：不同Provider根据自身能力支持不同的模型类型，调用者无需关心。
 
@@ -348,11 +383,11 @@ public class AliModelProvider implements ModelProvider {
 
 **问题场景**：
 
-用户A配置了智谱的API Key，用户B配置了阿里的API Key，他们发送消息时：
+用户A配置了DeepSeek的API Key，用户B配置了阿里的API Key，他们发送消息时：
 
 ```
 用户A："帮我分析这份简历"
-  → 使用智谱 GLM-4-Flash 模型
+  → 使用 deepseek#deepseek-flash 模型
 
 用户B："帮我分析这份简历"
   → 使用阿里 qwen-plus 模型
@@ -399,16 +434,16 @@ public class ModelProviders {
 
         // Step 2: 根据模型类型获取偏好模型名称
         var preferModel = switch (modelType) {
-            case TEXT -> preference.getModels().getText();      // "zhipu#glm-4.7-flash"
-            case VISION -> preference.getModels().getVision();  // "zhipu#glm-4.6v-flash"
+            case TEXT -> preference.getModels().getText();      // "deepseek#deepseek-flash"
+            case VISION -> preference.getModels().getVision();  // "deepseek#deepseek-flash"
             case IMAGE -> preference.getModels().getImage();
             // ...
         };
 
         // Step 3: 解析 provider + modelName
         var cell = preferModel.split("#");
-        String provider = cell[0];      // "zhipu"
-        String modelName = cell[1];     // "glm-4.7-flash"
+        String provider = cell[0];      // "deepseek"
+        String modelName = cell[1];     // "deepseek-flash"
 
         // Step 4: 获取厂商配置（apiKey, baseUrl, apiStyle等）
         var providerInfo = preference.getProviders().get(provider);
@@ -485,20 +520,22 @@ agent:
       # 全局默认配置（所有用户共用）
       - user-id: total
         models:
-          vision: zhipu#glm-4.6v-flash    # ← 视觉模型
-          text: zhipu#glm-4.7-flash       # ← 文本模型
+          vision: deepseek#deepseek-flash    # ← 视觉模型
+          text: deepseek#deepseek-flash   # ← 文本模型（默认）
         providers:
-          zhipu:
+          deepseek:
             api-key: ""      # ← 在后台 LLM供应商 页面保存
             api-style: openai  # ← 使用OpenAI兼容接口
-            base-url: https://open.bigmodel.cn/api/paas/v4
+            base-url: https://api.deepseek.com
+            completions-path: /chat/completions
             models:
-              - name: glm-4.7-flash
+              - name: deepseek-flash
                 type: TEXT
-              - name: glm-4.6v-flash
-                type: VISION
-                multimodal: true
-          
+                multimodal: true   # ← 多模态模型声明为TEXT，同样满足VISION需求
+              - name: deepseek-v4-pro
+                type: TEXT
+                multimodal: false
+
           silicon:
             api-key: ""      # ← 在后台 LLM供应商 页面保存
             api-style: openai  # ← 复用OpenAI Provider
@@ -548,11 +585,11 @@ OpenAiModelProvider.model(modelInfo) → OpenAiChatModel
 @Data
 @Builder
 public static class ModelInfo {
-    private String provider;           // 厂商名称（zhipu, silicon）
+    private String provider;           // 厂商名称（deepseek, silicon）
     private String apiKey;             // API密钥
     private String baseUrl;            // 基础URL
     private String path;               // 对话路径（/v1/chat/completions）
-    private String modelName;          // 模型名称（GLM-4-Flash）
+    private String modelName;          // 模型名称（deepseek-flash）
     private ModelType type;            // 模型类型（TEXT/VISION/IMAGE...）
     private Boolean multimodal;        // 是否多模态
     private Integer maxTokens;         // 最大Token数
@@ -567,7 +604,7 @@ public static class ModelInfo {
 |------|------|------|
 | `apiKey` | 鉴权 | 不同用户用自己的API Key |
 | `baseUrl` + `path` | 路由 | 支持不同厂商的URL |
-| `modelName` | 选择模型 | GLM-4-Flash vs GLM-4V-Flash |
+| `modelName` | 选择模型 | deepseek-flash vs deepseek-v4-pro |
 | `type` | 构建不同类型的Model | TEXT → ChatModel, IMAGE → ImageModel |
 | `multimodal` | 判断是否支持图片 | 视觉模型需要传递图片 |
 | `maxTokens` | 控制输出长度 | 防止模型输出过长内容 |
@@ -589,9 +626,11 @@ public enum ModelType {
 
 **为什么需要区分 TEXT 和 VISION？**
 
-因为它们使用的模型不同：
-- `TEXT`：GLM-4-Flash（纯文本，不支持图片）
-- `VISION`：GLM-4V-Flash（支持图片+文本）
+因为它们指向的模型配置不同：
+- `TEXT`：默认文本对话模型，`deepseek#deepseek-flash`（在`application.yml`里声明为`type: TEXT`、`multimodal: true`）
+- `VISION`：需要图片输入时使用的模型，同样可以是`deepseek#deepseek-flash`
+
+`ModelProviders.assertCompatibleModelType()` 放宽了这里的类型校验：`multimodal: true`的TEXT模型也能满足VISION需求，因此一个多模态模型可以同时承担两种类型的调用；如果将来把视觉请求切到独立的视觉模型，只需要改`vision`这一行偏好配置。
 
 **BizAgentLlmCaller 自动判断模型类型**：
 
@@ -1068,7 +1107,7 @@ public void registerUserPreferenceChangeCallback(PropertiesRefreshedEvent event)
 1. **后台全局配置覆盖**：
 ```yaml
 providers:
-  zhipu:
+  deepseek:
     api-key: ""  # ← 在后台 LLM供应商 页面保存
 ```
 
@@ -1152,7 +1191,7 @@ LLM大模型层是求职派智能能力的核心引擎，背后的设计思想�
 - 简单调用器：`core/src/main/java/com/git/hui/jobclaw/core/agent/llm/SimpleLlmCaller.java`
 - Agent调用器：`core/src/main/java/com/git/hui/jobclaw/core/agent/llm/BizAgentLlmCaller.java`
 - OpenAI提供者：`providers/openai/src/main/java/com/git/hui/jobclaw/provider/openai/OpenAiModelProvider.java`
-- 智谱提供者：`providers/zhipu/src/main/java/com/git/hui/jobclaw/provider/zhipu/ZhiPuModelProvider.java`
+- DeepSeek采集链路适配器：`app/src/main/java/com/git/hui/jobclaw/gather/service/ai/impl/deepseek/DeepSeekOcChatModel.java`
 - 阿里提供者：`providers/ali/src/main/java/com/git/hui/jobclaw/provider/ali/AliModelProvider.java`
 
 :::

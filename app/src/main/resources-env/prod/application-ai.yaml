@@ -1,13 +1,5 @@
 spring:
   ai:
-    zhipuai:
-      # https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys
-      # api-key 使用你自己申请的进行替换；如果为了安全考虑，可以通过启动参数进行设置
-      api-key: ${zhipuai-api-key}
-      multi-model: glm-4.6v-flash
-      chat:
-        options:
-          model: glm-4.7-flash
     spark:
       # https://console.xfyun.cn/services/cbm
       # api-key 使用你自己申请的进行替换；如果为了安全考虑，可以通过启动参数进行设置

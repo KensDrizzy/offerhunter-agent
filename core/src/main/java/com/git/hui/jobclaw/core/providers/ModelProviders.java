@@ -189,7 +189,7 @@ public class ModelProviders {
      */
     public Model getGlobalModel(String modelSelection, ModelConfig.ModelType requiredType) {
         ResolvedModel resolved = resolveModel(modelSelection, null, true);
-        assertCompatibleModelType(modelSelection, resolved.modelInfo().getType(), requiredType);
+        assertCompatibleModelType(modelSelection, resolved.modelInfo(), requiredType);
         return buildModel(DEFAULT_PREFERENCE, resolved);
     }
 
@@ -284,11 +284,13 @@ public class ModelProviders {
     }
 
     private void assertCompatibleModelType(String modelSelection,
-                                           ModelConfig.ModelType actualType,
+                                           ModelConfig.ModelInfo modelInfo,
                                            ModelConfig.ModelType requiredType) {
+        ModelConfig.ModelType actualType = modelInfo.getType();
+        // AIDEV-NOTE: 多模态模型声明为 TEXT 时同样可以满足 VISION 需求（如 DeepSeek V4.1 Flash）
         boolean compatible = switch (requiredType) {
             case TEXT -> actualType == ModelConfig.ModelType.TEXT || actualType == ModelConfig.ModelType.VISION;
-            case VISION -> actualType == ModelConfig.ModelType.VISION;
+            case VISION -> actualType == ModelConfig.ModelType.VISION || Boolean.TRUE.equals(modelInfo.getMultimodal());
             default -> actualType == requiredType;
         };
         if (!compatible) {

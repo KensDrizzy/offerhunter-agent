@@ -85,7 +85,7 @@ public class OcAiModelContext {
     /**
      * 默认使用的大模型
      */
-    @Value("${jobclaw.mainModel:ZhiPu}")
+    @Value("${jobclaw.mainModel:DeepSeek}")
     private String mainModel;
 
     /**

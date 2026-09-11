@@ -135,7 +135,7 @@ public class GatherAiAgent {
     }
 
     /**
-     * fixme 说明：智谱的几个免费大模型，不支持文件上传解析；若是其他的模型则可以考虑使用这个方式
+     * fixme 说明：文件上传解析依赖模型的多模态能力，DeepSeek V4.1 Flash 支持该方式
      *
      * @param type
      * @param bytes

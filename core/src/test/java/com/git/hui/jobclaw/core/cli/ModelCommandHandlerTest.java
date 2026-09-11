@@ -29,12 +29,12 @@ class ModelCommandHandlerTest {
         AiUserPreferenceService service = mock(AiUserPreferenceService.class);
         ModelCommandHandler handler = new ModelCommandHandler(modelProviders, properties, service);
 
-        when(modelProviders.getModelSelection("2", ModelConfig.ModelType.TEXT)).thenReturn("zhipu#glm-4.7-flash");
-        when(modelProviders.getModelSelection("2", ModelConfig.ModelType.VISION)).thenReturn("zhipu#glm-4.6v-flash");
+        when(modelProviders.getModelSelection("2", ModelConfig.ModelType.TEXT)).thenReturn("deepseek#deepseek-flash");
+        when(modelProviders.getModelSelection("2", ModelConfig.ModelType.VISION)).thenReturn("silicon#PaddleOCR-VL-1.5");
         when(modelProviders.listGlobalModelInfos()).thenReturn(List.of(
-                model("zhipu", "glm-4.7-flash", ModelConfig.ModelType.TEXT),
-                model("zhipu", "glm-4.6v-flash", ModelConfig.ModelType.VISION),
-                model("zhipu", "cogview-4", ModelConfig.ModelType.IMAGE)
+                model("deepseek", "deepseek-flash", ModelConfig.ModelType.TEXT),
+                model("silicon", "PaddleOCR-VL-1.5", ModelConfig.ModelType.VISION),
+                model("silicon", "Kwai-Kolors/Kolors", ModelConfig.ModelType.IMAGE)
         ));
 
         AtomicReference<String> response = new AtomicReference<>();
@@ -46,11 +46,11 @@ class ModelCommandHandlerTest {
         assertThat(handled).isTrue();
         assertThat(response.get())
                 .contains("当前默认模型")
-                .contains("文本：zhipu#glm-4.7-flash")
-                .contains("视觉：zhipu#glm-4.6v-flash")
-                .contains("zhipu#glm-4.7-flash（文本） 默认文本")
-                .contains("zhipu#glm-4.6v-flash（视觉） 默认视觉")
-                .doesNotContain("cogview-4");
+                .contains("文本：deepseek#deepseek-flash")
+                .contains("视觉：silicon#PaddleOCR-VL-1.5")
+                .contains("deepseek#deepseek-flash（文本） 默认文本")
+                .contains("silicon#PaddleOCR-VL-1.5（视觉） 默认视觉")
+                .doesNotContain("Kwai-Kolors/Kolors");
     }
 
     @Test
@@ -61,27 +61,27 @@ class ModelCommandHandlerTest {
         ModelCommandHandler handler = new ModelCommandHandler(modelProviders, properties, service);
 
         when(modelProviders.listGlobalModelInfos()).thenReturn(List.of(
-                model("zhipu", "glm-4.7-flash", ModelConfig.ModelType.TEXT),
-                model("zhipu", "glm-4.6v-flash", ModelConfig.ModelType.VISION)
+                model("deepseek", "deepseek-flash", ModelConfig.ModelType.TEXT),
+                model("silicon", "PaddleOCR-VL-1.5", ModelConfig.ModelType.VISION)
         ));
         when(properties.getUserPreference("2")).thenReturn(null);
         when(properties.getUserPreference(ModelProviders.DEFAULT_PREFERENCE)).thenReturn(defaultPreference());
 
         AtomicReference<String> response = new AtomicReference<>();
-        boolean handled = handler.handle(new ChannelReceiveMessage(), conversation("2"), "/model glm-4.6v-flash", text -> {
+        boolean handled = handler.handle(new ChannelReceiveMessage(), conversation("2"), "/model PaddleOCR-VL-1.5", text -> {
             response.set(text);
             return true;
         });
 
         assertThat(handled).isTrue();
-        assertThat(response.get()).contains("已切换默认视觉模型：zhipu#glm-4.6v-flash");
+        assertThat(response.get()).contains("已切换默认视觉模型：silicon#PaddleOCR-VL-1.5");
         ArgumentCaptor<String> preferenceJson = ArgumentCaptor.forClass(String.class);
         verify(service).saveOrUpdate(org.mockito.ArgumentMatchers.eq(2L), preferenceJson.capture());
         AiUserPreferenceProperties.UserPreferenceEntry saved = JsonUtil.toObj(
                 preferenceJson.getValue(), AiUserPreferenceProperties.UserPreferenceEntry.class);
         assertThat(saved.getUserId()).isEqualTo("2");
-        assertThat(saved.getModels().getText()).isEqualTo("zhipu#glm-4.7-flash");
-        assertThat(saved.getModels().getVision()).isEqualTo("zhipu#glm-4.6v-flash");
+        assertThat(saved.getModels().getText()).isEqualTo("deepseek#deepseek-flash");
+        assertThat(saved.getModels().getVision()).isEqualTo("silicon#PaddleOCR-VL-1.5");
         verify(modelProviders).clearCurrentModelInfo("2");
     }
 
@@ -91,7 +91,7 @@ class ModelCommandHandlerTest {
         ModelCommandHandler handler = new ModelCommandHandler(
                 modelProviders, mock(AiUserPreferenceProperties.class), mock(AiUserPreferenceService.class));
         when(modelProviders.listGlobalModelInfos()).thenReturn(List.of(
-                model("zhipu", "same-name", ModelConfig.ModelType.TEXT),
+                model("deepseek", "same-name", ModelConfig.ModelType.TEXT),
                 model("silicon", "same-name", ModelConfig.ModelType.TEXT)
         ));
 
@@ -103,7 +103,7 @@ class ModelCommandHandlerTest {
 
         assertThat(response.get())
                 .contains("模型名不唯一")
-                .contains("zhipu#same-name")
+                .contains("deepseek#same-name")
                 .contains("silicon#same-name");
     }
 
@@ -132,7 +132,7 @@ class ModelCommandHandlerTest {
                 mock(ModelProviders.class), mock(AiUserPreferenceProperties.class), mock(AiUserPreferenceService.class));
 
         assertThat(handler.supports("/model")).isTrue();
-        assertThat(handler.supports("/model glm-4.7-flash")).isTrue();
+        assertThat(handler.supports("/model deepseek-flash")).isTrue();
         assertThat(handler.supports("/models")).isFalse();
         assertThat(handler.getIntentType()).isEqualTo(PresetAgentIntro.MODEL);
     }
@@ -153,8 +153,8 @@ class ModelCommandHandlerTest {
         AiUserPreferenceProperties.UserPreferenceEntry entry = new AiUserPreferenceProperties.UserPreferenceEntry();
         entry.setUserId(ModelProviders.DEFAULT_PREFERENCE);
         AiUserPreferenceProperties.UserModelPreference models = new AiUserPreferenceProperties.UserModelPreference();
-        models.setText("zhipu#glm-4.7-flash");
-        models.setVision("zhipu#glm-4.6v-flash");
+        models.setText("deepseek#deepseek-flash");
+        models.setVision("silicon#PaddleOCR-VL-1.5");
         entry.setModels(models);
         return entry;
     }

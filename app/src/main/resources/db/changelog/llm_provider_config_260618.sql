@@ -1,26 +1,16 @@
 -- 持久化内置 LLM Provider 元数据；API Key 在后台 LLM 供应商页面保存。
 DELETE FROM `global_env_config` WHERE `config_key` LIKE 'agent.ai.providers.zhipufree.%';
+-- 智谱供应商已下线：清理存量库中的 zhipu 供应商配置
+DELETE FROM `global_env_config` WHERE `config_key` LIKE 'agent.ai.providers.zhipu.%';
+-- 存量默认偏好若仍指向智谱，统一改写为 DeepSeek V4.1 Flash
+UPDATE `global_env_config` SET `config_value` = 'deepseek#deepseek-flash'
+ WHERE `config_key` IN ('agent.ai.preference[0].models.text', 'agent.ai.preference[0].models.vision')
+   AND `config_value` LIKE 'zhipu#%';
+-- DeepSeek V4.1 Flash 更名 + 多模态：uk_config_key 命中重复时只更新 key 本身，需先清理旧值行才能生效
+DELETE FROM `global_env_config` WHERE `config_key` = 'agent.ai.providers.deepseek.models[0].name' AND `config_value` = 'deepseek-v4-flash';
+DELETE FROM `global_env_config` WHERE `config_key` = 'agent.ai.providers.deepseek.models[0].multimodal' AND `config_value` = 'false';
 
 INSERT INTO `global_env_config` (`config_key`, `config_value`, `config_desc`, `config_type`, `enabled`, `priority`) VALUES
-('agent.ai.providers.zhipu.api-style', 'openai', '智谱 API 风格', 'string', 1, 100),
-('agent.ai.providers.zhipu.base-url', 'https://open.bigmodel.cn/api/paas/v4', '智谱 Base URL', 'string', 1, 100),
-('agent.ai.providers.zhipu.completions-path', '/chat/completions', '智谱对话路径', 'string', 1, 100),
-('agent.ai.providers.zhipu.models[0].name', 'glm-4.7-flash', '智谱免费文本模型', 'string', 1, 100),
-('agent.ai.providers.zhipu.models[0].type', 'TEXT', '智谱文本模型类型', 'string', 1, 100),
-('agent.ai.providers.zhipu.models[0].multimodal', 'false', '智谱模型是否多模态', 'boolean', 1, 100),
-('agent.ai.providers.zhipu.models[0].billing-type', 'FREE', '智谱模型计费类型', 'string', 1, 100),
-('agent.ai.providers.zhipu.models[1].name', 'glm-4.6v-flash', '智谱免费视觉模型', 'string', 1, 100),
-('agent.ai.providers.zhipu.models[1].type', 'VISION', '智谱视觉模型类型', 'string', 1, 100),
-('agent.ai.providers.zhipu.models[1].multimodal', 'true', '智谱模型是否多模态', 'boolean', 1, 100),
-('agent.ai.providers.zhipu.models[1].billing-type', 'FREE', '智谱模型计费类型', 'string', 1, 100),
-('agent.ai.providers.zhipu.models[2].name', 'glm-5.2', '智谱付费文本模型', 'string', 1, 100),
-('agent.ai.providers.zhipu.models[2].type', 'TEXT', '智谱文本模型类型', 'string', 1, 100),
-('agent.ai.providers.zhipu.models[2].multimodal', 'false', '智谱模型是否多模态', 'boolean', 1, 100),
-('agent.ai.providers.zhipu.models[2].billing-type', 'PAID', '智谱模型计费类型', 'string', 1, 100),
-('agent.ai.providers.zhipu.models[3].name', 'glm-5v-turbo', '智谱付费视觉模型', 'string', 1, 100),
-('agent.ai.providers.zhipu.models[3].type', 'VISION', '智谱视觉模型类型', 'string', 1, 100),
-('agent.ai.providers.zhipu.models[3].multimodal', 'true', '智谱模型是否多模态', 'boolean', 1, 100),
-('agent.ai.providers.zhipu.models[3].billing-type', 'PAID', '智谱模型计费类型', 'string', 1, 100),
 ('agent.ai.providers.silicon.api-style', 'openai', '硅基流动 API 风格', 'string', 1, 100),
 ('agent.ai.providers.silicon.base-url', 'https://api.siliconflow.cn', '硅基流动 Base URL', 'string', 1, 100),
 ('agent.ai.providers.silicon.completions-path', '/v1/chat/completions', '硅基流动对话路径', 'string', 1, 100),
@@ -62,9 +52,9 @@ INSERT INTO `global_env_config` (`config_key`, `config_value`, `config_desc`, `c
 ('agent.ai.providers.deepseek.api-style', 'openai', 'DeepSeek API 风格', 'string', 1, 100),
 ('agent.ai.providers.deepseek.base-url', 'https://api.deepseek.com', 'DeepSeek Base URL', 'string', 1, 100),
 ('agent.ai.providers.deepseek.completions-path', '/chat/completions', 'DeepSeek 对话路径', 'string', 1, 100),
-('agent.ai.providers.deepseek.models[0].name', 'deepseek-v4-flash', 'DeepSeek 文本模型', 'string', 1, 100),
+('agent.ai.providers.deepseek.models[0].name', 'deepseek-flash', 'DeepSeek V4.1 Flash 模型', 'string', 1, 100),
 ('agent.ai.providers.deepseek.models[0].type', 'TEXT', 'DeepSeek 模型类型', 'string', 1, 100),
-('agent.ai.providers.deepseek.models[0].multimodal', 'false', 'DeepSeek 模型是否多模态', 'boolean', 1, 100),
+('agent.ai.providers.deepseek.models[0].multimodal', 'true', 'DeepSeek 模型是否多模态', 'boolean', 1, 100),
 ('agent.ai.providers.deepseek.models[1].name', 'deepseek-v4-pro', 'DeepSeek 文本模型', 'string', 1, 100),
 ('agent.ai.providers.deepseek.models[1].type', 'TEXT', 'DeepSeek 模型类型', 'string', 1, 100),
 ('agent.ai.providers.deepseek.models[1].multimodal', 'false', 'DeepSeek 模型是否多模态', 'boolean', 1, 100),

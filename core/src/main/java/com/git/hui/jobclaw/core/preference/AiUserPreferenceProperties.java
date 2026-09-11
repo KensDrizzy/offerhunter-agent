@@ -33,7 +33,7 @@ public class AiUserPreferenceProperties {
 
     /**
      * 模型提供商配置
-     * key: 提供商名称 (如: zhipu, silicon)
+     * key: 提供商名称 (如: deepseek, silicon)
      * value: 提供商的配置信息
      */
     private Map<String, ProviderConfig> providers;
@@ -96,7 +96,7 @@ public class AiUserPreferenceProperties {
 
         /**
          * 模型提供商配置
-         * key: 提供商名称 (如: zhipu, silicon)
+         * key: 提供商名称 (如: deepseek, silicon)
          * value: 提供商的配置信息
          */
         @JsonPropertyDescription("模型提供商配置")
@@ -120,30 +120,30 @@ public class AiUserPreferenceProperties {
     @Data
     public static class UserModelPreference {
         /**
-         * 视觉模型配置，格式: provider#modelName (如: zhipu#glm-4.6v-flash)
+         * 视觉模型配置，格式: provider#modelName (如: deepseek#deepseek-flash)
          */
-        @JsonPropertyDescription("视觉模型配置，格式: provider#modelName (如: zhipu#glm-4.6v-flash)")
+        @JsonPropertyDescription("视觉模型配置，格式: provider#modelName (如: deepseek#deepseek-flash)")
         private String vision;
 
         /**
-         * 文本模型配置，格式: provider#modelName (如: zhipu#glm-4.7-flash)
+         * 文本模型配置，格式: provider#modelName (如: deepseek#deepseek-flash)
          */
-        @JsonPropertyDescription("文本模型配置，格式: provider#modelName (如: zhipu#glm-4.7-flash)")
+        @JsonPropertyDescription("文本模型配置，格式: provider#modelName (如: deepseek#deepseek-flash)")
         private String text;
 
-        @JsonPropertyDescription("TTS 模型配置，格式: provider#modelName (如: zhipu#xxx)")
+        @JsonPropertyDescription("TTS 模型配置，格式: provider#modelName (如: silicon#xxx)")
         private String tts;
 
-        @JsonPropertyDescription("ASR 模型配置，格式: provider#modelName (如: zhipu#xxx)")
+        @JsonPropertyDescription("ASR 模型配置，格式: provider#modelName (如: silicon#xxx)")
         private String asr;
 
-        @JsonPropertyDescription("图像模型配置，格式: provider#modelName (如: zhipu#xxx)")
+        @JsonPropertyDescription("图像模型配置，格式: provider#modelName (如: silicon#xxx)")
         private String image;
 
-        @JsonPropertyDescription("嵌入模型配置，格式: provider#modelName (如: zhipu#xxx)")
+        @JsonPropertyDescription("嵌入模型配置，格式: provider#modelName (如: silicon#xxx)")
         private String embedding;
 
-        @JsonPropertyDescription("视频模型配置，格式: provider#modelName (如: zhipu#xxx)")
+        @JsonPropertyDescription("视频模型配置，格式: provider#modelName (如: silicon#xxx)")
         private String video;
     }
 

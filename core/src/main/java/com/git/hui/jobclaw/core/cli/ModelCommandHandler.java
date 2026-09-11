@@ -68,7 +68,7 @@ public class ModelCommandHandler implements SystemCommandHandler {
 
     @Override
     public String getDescription() {
-        return "查看和切换默认模型，示例：/model 或 /model zhipu#glm-4.7-flash";
+        return "查看和切换默认模型，示例：/model 或 /model deepseek#deepseek-flash";
     }
 
     private String buildModelList(String userId) {

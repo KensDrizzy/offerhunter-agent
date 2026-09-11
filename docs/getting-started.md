@@ -65,11 +65,11 @@ JOBCLAW_DATABASE_NAME=jobclaw-my
 
 #### 1.4 配置大模型 API Key
 
-**默认模型**: 智谱 GLM-4.7-Flash (文本) 和 GLM-4.6V-Flash (视觉)
+**默认模型**: DeepSeek V4.1 Flash（文本和视觉统一使用，`deepseek#deepseek-flash`，多模态）
 
 大模型供应商统一在后台配置，不再通过 `.env`、IDEA 启动参数或修改 `application.yml` 配置 API Key。
 
-启动项目后进入后台 **LLM供应商** 页面，编辑内置的 `zhipu` 供应商，填入从智谱开放平台获取的 API Key，并确认 Base URL、API 风格和模型清单后保存。
+启动项目后进入后台 **LLM供应商** 页面，编辑内置的 `deepseek` 供应商，填入从 DeepSeek 开放平台获取的 API Key，并确认 Base URL、API 风格和模型清单后保存。文本对话和图片理解默认都走它。
 
 如果希望使用其他供应商，也在这个页面新增或编辑供应商，再到用户侧模型偏好里选择对应模型。
 
@@ -218,7 +218,7 @@ pnpm run deploy
 #### 5.1 为什么需要配置个人偏好？
 
 - **使用自己的 API Key**: 避免依赖系统默认的 API Key，更加灵活可控
-- **个性化模型选择**: 根据不同任务选择合适的模型（如文本对话用 GLM-4-Flash，视觉识别用 Qwen-VL）
+- **个性化模型选择**: 根据不同任务选择合适的模型（如文本对话用 `deepseek-flash`，OCR 场景用 `PaddleOCR-VL`）
 - **成本优化**: 可以混合使用不同提供商的模型，平衡性能和成本
 - **隐私保护**: 使用自己的 API Key，对话数据不会经过第三方账号
 
@@ -274,19 +274,19 @@ pnpm run deploy
 
 #### 5.3 常用模型提供商配置参考
 
-##### 智谱（Zhipu AI）
+##### DeepSeek
 
 ```yaml
-供应商: zhipu
+供应商: deepseek
 API Style: openai
-Base URL: https://open.bigmodel.cn/api/paas/v4
+Base URL: https://api.deepseek.com
 Completions Path: /chat/completions
 API Key: 在后台 LLM供应商 页面保存
 ```
 
 **推荐模型**:
-- 文本：`glm-4.7-flash`（免费，速度快）
-- 视觉：`glm-4.6v-flash`（免费，支持图片识别）
+- 文本 + 视觉：`deepseek-flash`（DeepSeek V4.1 Flash，本项目默认模型，多模态）
+- 文本：`deepseek-v4-pro`（旗舰模型）
 
 ##### 硅基流动（SiliconFlow）
 
@@ -407,7 +407,7 @@ Windows 用户保持默认 `MCP_SERVERS_CONFIG=classpath:mcp-servers.json` 即�
 1. **界面配置**: 在「个人中心」→「偏好设置」中修改模型配置
 2. **配置文件**: 直接修改 `application-private.yml` 中的 `agent.ai.preference` 配置
 
-支持的提供商包括：智谱、硅基流动、阿里云、OpenAI、豆包等。
+支持的提供商包括：DeepSeek、硅基流动、阿里云、OpenAI、豆包等。
 
 #### Q5: 为什么要绑定钉钉/飞书账号？
 

@@ -22,7 +22,6 @@
     <modules>
         <module>openai</module>
         <module>anthropic</module>
-        <module>zhipu</module>
         <module>ali</module>
     </modules>
 </project>

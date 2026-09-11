@@ -107,9 +107,9 @@ public class PreferenceSettingBizAgent extends AbsBizAgent {
 
     @Tool(description = "修改用户的默认模型")
     public String updateActiveModel(
-            @JsonPropertyDescription("模型提供方，如 zhipu, silicon, ali, openai, doubao")
+            @JsonPropertyDescription("模型提供方，如 deepseek, silicon, ali, openai, doubao")
             String provider,
-            @JsonPropertyDescription("模型名称，如 GLM-5")
+            @JsonPropertyDescription("模型名称，如 deepseek-flash")
             String model,
             @JsonPropertyDescription("模型类型, 如 TXT, VISION, IMAGE, VIDEO, EMBEDDING, ASR, TTS")
             ModelConfig.ModelType type,
@@ -151,7 +151,7 @@ public class PreferenceSettingBizAgent extends AbsBizAgent {
 
     @Tool(description = "添加大模型访问的APIKEY")
     public String addModelApiKey(
-            @JsonPropertyDescription("模型提供方，如 zhipu, silicon, ali, openai, doubao")
+            @JsonPropertyDescription("模型提供方，如 deepseek, silicon, ali, openai, doubao")
             String provider,
             @JsonPropertyDescription("模型APIKEY")
             String apiKey,

@@ -52,7 +52,7 @@ jobclaw:
     cdn-host: ${JOBCLAW_IMG_CDN_HOST:http://localhost:8087}
   database:
     name: ${JOBCLAW_DATABASE_NAME:jobclaw}
-  mainModel: ${JOBCLAW_MAIN_MODEL:zhipu}
+  mainModel: ${JOBCLAW_MAIN_MODEL:DeepSeek}
   login:
     wx:
       loginQrType: ${WX_LOGIN_QR_TYPE:SUBSCRIPTION_ACCOUNT} # SUBSCRIPTION_ACCOUNT 表示普通的公众号登录  SERVICE_ACCOUNT 表示服务号关注登录
@@ -142,54 +142,27 @@ agent:
           - dingding
           - wechat-clawbot
         models:
-          vision: ${AGENT_AI_PREFERENCE_VISION:zhipu#glm-4.6v-flash} # 视觉理解模型，默认使用智谱免费视觉模型
-          text: ${AGENT_AI_PREFERENCE_TEXT:zhipu#glm-4.7-flash} # 文本对话模型，默认使用智谱免费文本模型
+          vision: ${AGENT_AI_PREFERENCE_VISION:deepseek#deepseek-flash} # 视觉理解模型，默认使用 DeepSeek V4.1 Flash（多模态）
+          text: ${AGENT_AI_PREFERENCE_TEXT:deepseek#deepseek-flash} # 文本对话模型，默认使用 DeepSeek V4.1 Flash
 #      - user-id: 2 # userId = 2 默认是管理员账号，也可以通过个人信息 -> 偏好设置进行维护修改
 #        collector: RULE_BASED # 基于规则的个人用户信息采集
 #        channels:
 #          - wechat-clawbot
 #          - dingding
 #        models:
-#          vision: zhipu#glm-4.6v-flash
-#          text: zhipu#glm-4.7-flash
+#          vision: deepseek#deepseek-flash
+#          text: deepseek#deepseek-flash
 #        providers:
-#          zhipu:
+#          deepseek:
 #            api-style: openai
 #            api-key: ""
-#            base-url: https://open.bigmodel.cn/api/paas/v4
+#            base-url: https://api.deepseek.com
 #            completions-path: /chat/completions
 #            models:
-#              - name: glm-4.7-flash
+#              - name: deepseek-flash
 #                type: TEXT
-#                multimodal: false
-#                billing-type: FREE
-#            - name: glm-4.6v-flash
-#              type: VISION
-#              multimodal: true
-#              billing-type: FREE
+#                multimodal: true
     providers:
-      zhipu:
-        api-key: ""
-        api-style: openai
-        base-url: https://open.bigmodel.cn/api/paas/v4
-        completions-path: /chat/completions
-        models:
-          - name: glm-4.7-flash
-            type: TEXT
-            multimodal: false
-            billing-type: FREE
-          - name: glm-4.6v-flash
-            type: VISION
-            multimodal: true
-            billing-type: FREE
-          - name: glm-5.2
-            type: TEXT
-            multimodal: false
-            billing-type: PAID
-          - name: glm-5v-turbo
-            type: VISION
-            multimodal: true
-            billing-type: PAID
       silicon:
         api-key: ""
         api-style: openai
@@ -237,9 +210,9 @@ agent:
         base-url: https://api.deepseek.com
         completions-path: /chat/completions
         models:
-          - name: deepseek-v4-flash
+          - name: deepseek-flash # DeepSeek V4.1 Flash，文本 + 视觉多模态
             type: TEXT
-            multimodal: false
+            multimodal: true
           - name: deepseek-v4-pro
             type: TEXT
             multimodal: false

@@ -20,7 +20,7 @@ IM 渠道层
 - `channels/`：把微信、钉钉、飞书等入口统一成 `ChannelReceiveMessage`。
 - `core/`：提供 Agent/Channel 抽象、事件总线、对话管理、路由、会话绑定、意图识别、模型选择、记忆和任务能力。
 - `agents/`：承载可插拔业务 Agent，例如身份采集、岗位抓取、岗位推荐。
-- `providers/`：隔离智谱、OpenAI 兼容、阿里、Anthropic 等模型接入。
+- `providers/`：隔离 DeepSeek、OpenAI 兼容、阿里、Anthropic 等模型接入。
 - `plugins/`：提供 Playwright、职位库检索等工具能力。
 - `app/`：组装所有模块，并保留 Web 管理、职位库、草稿、用户、支付、MCP Server 等应用域。
 

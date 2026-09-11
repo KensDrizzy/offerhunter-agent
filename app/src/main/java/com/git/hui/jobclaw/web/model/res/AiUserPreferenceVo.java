@@ -16,13 +16,13 @@ public class AiUserPreferenceVo {
     private String collector;
     private List<String> channels;
     private UserPreferenceModelVo models;
-    // key = 模型提供方，如zhipu   value 是模型相关配置
+    // key = 模型提供方，如 deepseek   value 是模型相关配置
     private Map<String, UserProviderConfigVo> providers;
 
     @Data
     public static class UserPreferenceModelVo {
         /**
-         * 模型偏好配置，格式形如： zhipu#GLM5 前面是模型提供方，# 后面是模型名称
+         * 模型偏好配置，格式形如： deepseek#deepseek-flash 前面是模型提供方，# 后面是模型名称
          */
         private String vision;
         private String text;

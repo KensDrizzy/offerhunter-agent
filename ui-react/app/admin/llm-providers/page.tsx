@@ -671,7 +671,7 @@ function ProviderSheet({
                             <FormField label="供应商" error={errors.displayName}>
                                 <Input
                                     value={form.displayName || ""}
-                                    placeholder="例如：智谱 / 硅基流动 / DeepSeek"
+                                    placeholder="例如：DeepSeek / 硅基流动 / 阿里百炼"
                                     onChange={event => onUpdateForm("displayName", event.target.value)}
                                 />
                             </FormField>
@@ -717,7 +717,7 @@ function ProviderSheet({
                                     <FormField error={errors.models?.[index]?.name} className="space-y-1">
                                         <Input
                                             value={model.name}
-                                            placeholder="glm-4.7-flash"
+                                            placeholder="deepseek-flash"
                                             onChange={event => onUpdateModel(index, "name", event.target.value)}
                                         />
                                     </FormField>
