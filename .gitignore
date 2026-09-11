@@ -44,6 +44,8 @@ datas/ai-oc-my.trace.db
 datas/ai-oc.mv.db
 
 .env
+.env.*
+!.env.example
 
 logs/
 
@@ -62,8 +64,9 @@ workspace/users
 workspace/sessions
 workspace/archives
 app/src/main/resources/application-private.yml
-app/workspace/datas/jobclaw-my.mv.db
-app/workspace/datas/jobclaw-my.trace.db
-app/workspace/datas/jobclaw-my.trace.db
+# Local runtime data, including databases started from app/
+/app/workspace/
+*.mv.db
+*.trace.db
 /.playwright-cli
 /docs/imgs
