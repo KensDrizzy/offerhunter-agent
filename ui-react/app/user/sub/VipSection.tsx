@@ -8,7 +8,7 @@ interface VipSectionProps {
   vipOptions: GlobalConfigItemValue[];
   rechargeOptions: GlobalConfigItemValue[];
   setMcpConfigDialogOpen: (tag: boolean) => void;
-  handleRecharge: (any) => void;
+  handleRecharge: (amount: number | string | String) => void;
 }
 
 export default function VipSection({ userInfo, vipOptions, rechargeOptions, setMcpConfigDialogOpen, handleRecharge }: VipSectionProps) {
@@ -16,16 +16,15 @@ export default function VipSection({ userInfo, vipOptions, rechargeOptions, setM
   // 会员卡片样式
   const renderVipCard = () => {
     if (!userInfo) return null;
-    console.log("userInfo", userInfo);
     const isVip =
-      userInfo.role == 2 ||
+      userInfo.role == 2 || userInfo.role == 3 ||
       (typeof userInfo.vipLevel === "number" && userInfo.vipLevel >= 0);
     // 如果是管理员，则表示终身会员
     const isLife = userInfo.role == 3 || userInfo.vipLevel === 3;
     if (!isVip) {
       // 非会员灰色卡片
       return (
-        <div className="relative bg-gradient-to-r from-gray-300 to-gray-400 rounded-2xl shadow text-white p-8 w-full max-w-md mx-auto mb-8 overflow-hidden">
+        <div className="relative bg-slate-100 border border-slate-200 rounded-2xl text-slate-700 p-8 w-full max-w-md mx-auto mb-8 overflow-hidden">
           <div className="text-2xl font-bold mb-2 flex items-center">
             <span className="mr-2">非会员</span>
           </div>
@@ -47,15 +46,15 @@ export default function VipSection({ userInfo, vipOptions, rechargeOptions, setM
         <div className="flex justify-end">
           <Button
             onClick={() => setMcpConfigDialogOpen(true)}
-            className="bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700 text-white font-bold py-2 px-4 rounded-full shadow-lg hover:shadow-xl transition-all duration-300 transform hover:scale-105"
+            className="mb-4 border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 shadow-none"
           >
             MCP配置
           </Button>
         </div>
-        <div className="relative bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 rounded-2xl shadow-xl text-white p-8 w-full max-w-md mx-auto mb-8 overflow-hidden">
+        <div className="relative bg-slate-900 rounded-2xl text-white p-8 w-full max-w-md mx-auto mb-8 overflow-hidden">
           <div className="text-2xl font-bold mb-2 flex items-center">
-            <span className="mr-2">{levelInfo?.intro}</span>
-            {/* <span className="text-lg font-normal">{levelInfo?.intro}</span> */}
+            <span className="mr-2">{levelInfo?.intro || (isLife ? "终身会员" : "会员")}</span>
+            {/* <span className="text-lg font-normal">{levelInfo?.intro || (isLife ? "终身会员" : "会员")}</span> */}
           </div>
           <div className="text-lg mt-2">{userInfo.displayName}</div>
           <div className="mt-4 flex items-center justify-between">
@@ -83,17 +82,17 @@ export default function VipSection({ userInfo, vipOptions, rechargeOptions, setM
         rechargeOptions.map((level, index) => (
           <div
             key={`${level.value}`}
-            className="relative overflow-hidden rounded-2xl p-1 bg-gradient-to-br from-amber-200/70 via-orange-300/70 to-rose-400/70 shadow-lg hover:shadow-xl transition-all duration-300 hover:-translate-y-1 w-3/4 mx-auto"
+            className="relative overflow-hidden rounded-2xl border border-slate-200 w-full"
           >
             <div className="bg-white/90 backdrop-blur-sm rounded-xl p-6 flex flex-col items-center h-full">
-              <div className="text-3xl font-bold mb-2 bg-gradient-to-r from-amber-500 to-rose-500 bg-clip-text text-transparent">
+              <div className="text-3xl font-semibold mb-2 text-slate-900">
                 ￥{level.value}
               </div>
               <div className="text-gray-700 mb-4 text-center">
                 {level.intro}
               </div>
               <Button
-                className="w-full bg-gradient-to-r from-amber-500 to-rose-500 text-white hover:from-amber-600 hover:to-rose-600 shadow-md"
+                className="w-full"
                 onClick={() => handleRecharge(level.value)}
               >
                 立即充值

@@ -19,13 +19,13 @@ const config: Config = {
         },
         surface: {
           DEFAULT: "#ffffff",
-          muted: "#f7f7f7",
-          border: "#e5e5e5",
+          muted: "#f7f8fa",
+          border: "#e5e9f0",
           hover: "#f5f5f5"
         },
         content: {
-          primary: "#222222",
-          secondary: "#3f3f3f",
+          primary: "#182235",
+          secondary: "#526075",
           tertiary: "#71717a",
           muted: "#a1a1aa"
         },

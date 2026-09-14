@@ -120,7 +120,7 @@ export default function AdminLlmProvidersPage() {
     const rows = useMemo<ProviderRow[]>(() => Object.entries(providers).map(([provider, config]) => ({
         provider,
         config,
-    })), [providers]);
+    })).sort((a, b) => Number(Boolean(b.config.apiKey)) - Number(Boolean(a.config.apiKey))), [providers]);
     const defaultModelOptions = useMemo<DefaultModelOption[]>(() => buildDefaultModelOptions(providers), [providers]);
 
     useEffect(() => {
@@ -381,7 +381,7 @@ export default function AdminLlmProvidersPage() {
     };
 
     return (
-        <main className="min-h-screen bg-surface-muted p-8">
+        <main className="bg-surface-muted p-4 sm:p-6">
             {!loading && !loadError && (
                 <DefaultModelCard
                     defaults={defaults}
@@ -407,8 +407,7 @@ export default function AdminLlmProvidersPage() {
                     </AlertDescription>
                 </Alert>
             ) : (
-                <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-                    <AddProviderCard onClick={openCreateSheet}/>
+                <div className="space-y-4"><div className="flex items-center justify-between gap-4"><p className="text-sm text-slate-500">管理已接入的模型服务与可用模型。</p><Button onClick={openCreateSheet}><Plus className="h-4 w-4"/>添加供应商</Button></div><div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
                     {rows.map(({provider, config}) => (
                         <ProviderCard
                             key={provider}
@@ -420,7 +419,7 @@ export default function AdminLlmProvidersPage() {
                             onDelete={() => setDeleteTarget(provider)}
                         />
                     ))}
-                </div>
+                </div></div>
             )}
 
             <ProviderSheet
@@ -458,24 +457,6 @@ export default function AdminLlmProvidersPage() {
                 </AlertDialogContent>
             </AlertDialog>
         </main>
-    );
-}
-
-function AddProviderCard({onClick}: { onClick: () => void }) {
-    return (
-        <button
-            type="button"
-            onClick={onClick}
-            className="flex min-h-[236px] flex-col items-center justify-center rounded-lg border border-dashed border-blue-200 bg-white px-5 py-4 text-center shadow-sm transition hover:border-blue-300 hover:bg-blue-50/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
-        >
-            <span className="flex h-12 w-12 items-center justify-center rounded-lg bg-blue-600 text-white shadow-sm">
-                <Plus className="h-6 w-6"/>
-            </span>
-            <span className="mt-4 text-base font-semibold text-content-primary">添加供应商</span>
-            <span className="mt-1 max-w-sm text-sm leading-6 text-content-secondary">
-                配置 API Key、Base URL 和可用的文本/视觉模型。
-            </span>
-        </button>
     );
 }
 

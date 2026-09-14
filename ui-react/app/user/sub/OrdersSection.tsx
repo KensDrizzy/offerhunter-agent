@@ -102,7 +102,7 @@ export default function OrdersSection({
               <TableCell>
                 {item.status === 0 && (
                   <Button
-                    variant="promotion"
+                    variant="outline"
                     size="xs"
                     onClick={async () => {
                       await handleCouponSubmit(
@@ -117,7 +117,7 @@ export default function OrdersSection({
                 )}
                 {item.status === 1 && (
                   <Button
-                    variant="share"
+                    variant="secondary"
                     size="xs"
                     onClick={() => handleMarkFailed(item.payId)}
                   >

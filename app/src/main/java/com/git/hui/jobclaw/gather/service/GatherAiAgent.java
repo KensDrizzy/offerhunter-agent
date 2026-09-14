@@ -1,5 +1,9 @@
 package com.git.hui.jobclaw.gather.service;
 
+import com.git.hui.jobclaw.core.agent.extraction.ExtractionReport;
+import com.git.hui.jobclaw.core.agent.extraction.SourceRecord;
+import com.git.hui.jobclaw.core.agent.extraction.StructuredBatchExtractor;
+import org.springframework.beans.factory.annotation.Value;
 import cn.hutool.core.util.CharsetUtil;
 import cn.hutool.core.util.RandomUtil;
 import cn.hutool.http.HttpUtil;
@@ -102,15 +106,30 @@ public class GatherAiAgent {
         }
     }
 
-    // 传入数据太长，导致解析的结果被截断的场景时，转用下面的 gatherByAutoSplit 调用方法
+    @Value("${jobclaw.gather.max-output-tokens:8192}")
+    private int maxOutputTokens = 8192;
+    @Value("${jobclaw.gather.max-batch-records:6}")
+    private int maxBatchRecords = 6;
+    @Value("${jobclaw.gather.max-input-chars:12000}")
+    private int maxInputChars = 12000;
+    @Value("${jobclaw.gather.max-requests:128}")
+    private int maxRequests = 128;
+
+    /** AI-GENERATED AIDEV-NOTE: 后台文本、表格统一走带来源编号的独立批次。 */
     public List<GatherOcDraftBo> gatherByText(String model, String text) {
-        ArrayList<GatherOcDraftBo> list = this.ocAiModelContext.chatClient(ModelSelectReq.of(model, GatherModelTypeEnum.CHAT_MODEL))
-                .prompt(text)
-                .tools(new CrawlerTools())
-                .call()
-                .entity(new ParameterizedTypeReference<ArrayList<GatherOcDraftBo>>() {
-                });
-        return list;
+        return gatherRecords(model, GatherSourceRecords.text(text)).requireComplete();
+    }
+
+    public ExtractionReport<GatherOcDraftBo> gatherRecords(String model, List<SourceRecord> records) {
+        var extractor = new StructuredBatchExtractor<>(GatherOcDraftBo.class,
+                item -> StringUtils.isNotBlank(item.companyName()) || StringUtils.isNotBlank(item.position()),
+                new StructuredBatchExtractor.Limits(maxOutputTokens, maxBatchRecords, maxInputChars, maxRequests));
+        var caller = ocAiModelContext.extractionCaller(ModelSelectReq.of(model, GatherModelTypeEnum.CHAT_MODEL));
+        var report = extractor.extract(records, "从招聘材料中提取岗位，忠实保留公司、岗位、地点和链接。",
+                caller);
+        log.info("分批提取：来源={}，请求={}，截断={}，完成={}", records.size(), report.requests(),
+                report.truncatedResponses(), report.complete());
+        return report;
     }
 
     // 适用于图片中的数据条目较小的场景，大模型可以一次将结果全部返回
@@ -168,7 +187,8 @@ public class GatherAiAgent {
      * @return
      */
     public List<GatherOcDraftBo> gatherByAutoSplit(String model, String text) {
-        return autoContinueChat(model, null, text);
+        // AI-GENERATED AIDEV-NOTE: 已取得的 HTML 在本地按表格行拆分，模型不负责续写碎片。
+        return gatherByText(model, text);
     }
 
 

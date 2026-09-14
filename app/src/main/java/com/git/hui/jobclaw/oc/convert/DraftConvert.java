@@ -7,6 +7,9 @@ import org.springframework.util.CollectionUtils;
 
 import java.util.Collections;
 import java.util.List;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.regex.Pattern;
 
 /**
  * 转换工具
@@ -15,6 +18,25 @@ import java.util.List;
  * @date 2025/7/14
  */
 public class DraftConvert {
+    private static final Pattern DATE_PREFIX = Pattern.compile("^(\\d{4})[-/年](\\d{1,2})[-/月](\\d{1,2})日?(?:[T\\s].*)?$");
+    private static final DateTimeFormatter DRAFT_DATE = DateTimeFormatter.ofPattern("yyyy年MM月dd日");
+
+    /** AI-GENERATED AIDEV-NOTE: 更新时间参与去重，必须在查重前统一模型返回的日期格式。 */
+    static String normalizeUpdatedDate(String text) {
+        if (text == null) {
+            return null;
+        }
+        var matcher = DATE_PREFIX.matcher(text.trim());
+        if (matcher.matches()) {
+            try {
+                return LocalDate.of(Integer.parseInt(matcher.group(1)), Integer.parseInt(matcher.group(2)),
+                        Integer.parseInt(matcher.group(3))).format(DRAFT_DATE);
+            } catch (java.time.DateTimeException ignored) {
+                // 非法日期保留原文，不推测补全。
+            }
+        }
+        return text;
+    }
 
     public static OcDraftEntity convert(GatherOcDraftBo bo) {
         return new OcDraftEntity()
@@ -26,7 +48,7 @@ public class DraftConvert {
                 .setRecruitmentTarget(bo.requirementTarget())
                 .setPosition(bo.position())
                 .setDeliveryProgress(bo.deliveryProgress())
-                .setLastUpdatedTime(bo.lastUpdatedTime())
+                .setLastUpdatedTime(normalizeUpdatedDate(bo.lastUpdatedTime()))
                 .setDeadline(bo.deadline())
                 .setRelatedLink(bo.relatedLink())
                 .setJobAnnouncement(bo.jobAnnouncement())
@@ -57,7 +79,7 @@ public class DraftConvert {
                 .setRecruitmentTarget(jobInfo.getRecruitmentTarget())
                 .setPosition(jobInfo.getPosition())
                 .setDeliveryProgress(jobInfo.getDeliveryProgress())
-                .setLastUpdatedTime(jobInfo.getLastUpdatedTime())
+                .setLastUpdatedTime(normalizeUpdatedDate(jobInfo.getLastUpdatedTime()))
                 .setDeadline(jobInfo.getDeadline())
                 .setRelatedLink(jobInfo.getRelatedLink())
                 .setJobAnnouncement(jobInfo.getJobAnnouncement())

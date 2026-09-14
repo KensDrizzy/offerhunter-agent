@@ -2,7 +2,9 @@
 
 import React, { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Pagination } from "@/components/ui/pagination";
+import { TablePagination } from "@/components/ui/table-pagination";
+import { Input } from "@/components/ui/input";
+import { Copy, Search, Building2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
 // 模拟内推码数据
@@ -22,10 +24,11 @@ export default function InternalReferralPage() {
   const [searchQuery, setSearchQuery] = useState("");
 const [filteredCodes, setFilteredCodes] = useState(referralCodes);
 const [currentPage, setCurrentPage] = useState(1);
-const itemsPerPage = 5;
+const [itemsPerPage, setItemsPerPage] = useState<number>(10);
 const { toast } = useToast();
 
   const handleSearch = () => {
+    setCurrentPage(1);
     if (!searchQuery.trim()) {
       setFilteredCodes(referralCodes);
       return;
@@ -38,114 +41,25 @@ const { toast } = useToast();
   };
 
   const handleReset = () => {
+    setCurrentPage(1);
     setSearchQuery("");
     setFilteredCodes(referralCodes);
   };
 
-  const copyToClipboard = (code: string) => {
-    navigator.clipboard.writeText(code);
-    toast({ title: "复制成功", description: `内推码 ${code} 已复制到剪贴板` });
+  const copyToClipboard = async (code: string) => {
+    try { await navigator.clipboard.writeText(code); toast({ title: "复制成功", description: "内推码已复制，可前往招聘方页面使用。" }) }
+    catch { toast({ title: "复制失败", description: "请手动选择内推码复制。", variant: "destructive" }) }
   };
 
+  // AI-GENERATED AIDEV-NOTE: 沿用现有内推码内容，不虚构验证状态或适用批次。
   return (
-    <div className="container mx-auto px-4 py-8 max-w-4xl">
-      <div className="flex flex-col md:flex-row gap-4 items-center justify-between mb-6">
-        <div className="relative w-full md:w-1/2">
-          <input
-            type="text"
-            placeholder="搜索企业名称..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full px-4 py-2 border rounded-l-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
-        </div>
-        <div className="flex gap-2 w-full md:w-auto justify-center md:justify-end">
-          <Button
-            onClick={handleSearch}
-            className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded"
-          >
-            搜索
-          </Button>
-          <Button
-            onClick={handleReset}
-            className="bg-gray-200 hover:bg-gray-300 text-gray-700 px-6 py-2 rounded"
-          >
-            重置
-          </Button>
-        </div>
-      </div>
-
-      <div className="bg-blue-50 p-4 rounded-md mb-6 text-center">
-        <p className="text-blue-700 font-medium">
-          共找到 {filteredCodes.length} 条内推码(内推码来自身边朋友+网友投喂)
-        </p>
-      </div>
-
-      <div className="overflow-x-auto">
-        <table className="min-w-full bg-white border border-gray-200 rounded-lg">
-          <thead>
-            <tr className="bg-gray-50 border-b">
-              <th className="py-3 px-4 text-left text-gray-700 font-medium">企业名称</th>
-              <th className="py-3 px-4 text-left text-gray-700 font-medium">内推码</th>
-              <th className="py-3 px-4 text-left text-gray-700 font-medium">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredCodes
-              .slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage)
-              .map((item, index) => (
-                <tr key={index} className={index % 2 === 0 ? "bg-white" : "bg-gray-50"}>
-                  <td className="py-3 px-4 border-b border-gray-200">{item.company}</td>
-                  <td className="py-3 px-4 border-b border-gray-200 font-mono bg-gray-50">{item.code}</td>
-                  <td className="py-3 px-4 border-b border-gray-200">
-                    <Button
-                      onClick={() => copyToClipboard(item.code)}
-                      size="sm"
-                      className="bg-gray-100 hover:bg-gray-200 text-gray-700"
-                    >
-                      复制
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-          </tbody>
-        </table>
-        
-      </div>
-      <div className="flex justify-center mt-4">
-        <div className="inline-flex rounded-md shadow-sm" aria-label="Pagination">
-          <button
-            type="button"
-            onClick={() => setCurrentPage(page => Math.max(1, page - 1))}
-            disabled={currentPage === 1}
-            className="relative inline-flex items-center px-2 py-2 rounded-l-md border border-gray-300 bg-white text-sm font-medium text-gray-500 hover:bg-gray-50 focus:z-20 focus:outline-offset-0"
-          >
-            上一页
-          </button>
-          {[...Array(Math.ceil(filteredCodes.length / itemsPerPage))].map((_, index) => (
-            <button
-              key={index}
-              type="button"
-              onClick={() => setCurrentPage(index + 1)}
-              className={`relative inline-flex items-center px-4 py-2 border ${currentPage === index + 1 ? 'border-blue-500 bg-blue-50 text-blue-600' : 'border-gray-300 bg-white text-gray-500 hover:bg-gray-50'} text-sm font-medium focus:z-20 focus:outline-offset-0`}
-            >
-              {index + 1}
-            </button>
-          ))}
-          <button
-            type="button"
-            onClick={() =>
-              setCurrentPage(page =>
-                Math.min(Math.ceil(filteredCodes.length / itemsPerPage), page + 1)
-              )
-            }
-            disabled={currentPage === Math.ceil(filteredCodes.length / itemsPerPage)}
-            className="relative inline-flex items-center px-2 py-2 rounded-r-md border border-gray-300 bg-white text-sm font-medium text-gray-500 hover:bg-gray-50 focus:z-20 focus:outline-offset-0"
-          >
-            下一页
-          </button>
-        </div>
-      </div>
+    <div className="mx-auto max-w-5xl px-4 py-10 sm:px-8 sm:py-12">
+      <div className="eyebrow">内推广场</div><h1 className="mt-3 text-3xl font-semibold tracking-tight">多一个入口，多一次机会。</h1><p className="mt-3 text-sm leading-6 text-slate-500">来自社区分享的内推码，使用前请确认招聘批次与有效性。</p>
+      <form onSubmit={e => { e.preventDefault(); handleSearch() }} className="mt-8 flex flex-wrap gap-3 rounded-2xl border border-slate-200 bg-white p-4"><div className="min-w-48 flex-1"><Input aria-label="搜索企业名称" placeholder="搜索企业名称" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} /></div><Button type="submit"><Search />搜索</Button><Button type="button" variant="ghost" onClick={handleReset}>重置</Button></form>
+      <div className="mb-4 mt-7 flex items-center justify-between"><h2 className="font-semibold">企业内推</h2><span className="text-xs text-slate-500">共 {filteredCodes.length} 条</span></div>
+      <div className="grid gap-3 sm:grid-cols-2">{filteredCodes.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage).map(item => <article key={item.code} className="rounded-2xl border border-slate-200 bg-white p-5"><div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-50 text-blue-600"><Building2 className="h-5 w-5" /></span><h3 className="font-semibold">{item.company}</h3></div><div className="mt-5 flex items-center justify-between rounded-lg bg-slate-50 p-3"><code className="select-all text-sm tracking-wider text-slate-600">{item.code}</code><Button size="sm" variant="outline" onClick={() => copyToClipboard(item.code)}><Copy />复制</Button></div></article>)}</div>
+      {!filteredCodes.length && <div className="empty-panel"><Search className="mx-auto mb-3 h-7 w-7 text-slate-300" /><p>暂无匹配的企业，试试其他关键词。</p></div>}
+      {filteredCodes.length > 0 && <div className="mt-6"><TablePagination page={currentPage} pageSize={itemsPerPage} total={filteredCodes.length} currentCount={Math.min(itemsPerPage, Math.max(0, filteredCodes.length - (currentPage - 1) * itemsPerPage))} totalLabel="条内推码" onPageChange={setCurrentPage} onPageSizeChange={size => { setItemsPerPage(size); setCurrentPage(1) }} /></div>}
     </div>
   );
 }

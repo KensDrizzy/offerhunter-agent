@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
+import { externalUrl } from "@/lib/links"
 import { jobDetail } from "@/lib/api"
 
 interface JobDetail {
@@ -83,146 +84,24 @@ export default function JobDetailPage() {
         )
     }
 
+    // AI-GENERATED AIDEV-NOTE: 招聘公告与岗位分区展示，保留原始岗位字符串和链接。
+    const applyUrl = externalUrl(job.relatedLink)
+    const noticeUrl = externalUrl(job.jobAnnouncement)
+    const positions = job.position?.split(/[,，、;；\n]+/).map(value => value.trim()).filter(Boolean) || []
     return (
-        <div className="min-h-screen bg-gray-50">
-            {/* Header */}
-            <header className="bg-white border-b">
-                <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-                    <div className="flex items-center h-16">
-                        <Button variant="ghost" onClick={() => router.back()} className="mr-4">
-                            <ArrowLeft className="h-4 w-4 mr-2" />
-                            返回列表
-                        </Button>
-                        <h1 className="text-xl font-semibold text-gray-900">职位详情</h1>
-                    </div>
-                </div>
-            </header>
-
-            <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-                {/* Job Header */}
-                <Card className="mb-6">
-                    <CardHeader>
-                        <div className="flex justify-between items-start">
-                            <div>
-                                <CardTitle className="text-2xl mb-2">{job.companyName}</CardTitle>
-                                <CardDescription className="text-lg text-gray-700 mb-4">{job.position}</CardDescription>
-                                <div className="flex flex-wrap gap-2 mb-4">
-                                    <Badge variant={job.companyType === "民企" ? "default" : job.companyType === "央国企" ? "secondary" : "outline"}>
-                                        <Building className="h-3 w-3 mr-1" />
-                                        {job.companyType}
-                                    </Badge>
-                                    <Badge variant="outline" className="text-pink-600 border-pink-600">
-                                        <Briefcase className="h-3 w-3 mr-1" />
-                                        {job.recruitmentType}
-                                    </Badge>
-                                    <Badge variant="outline" className="text-blue-600 border-blue-600">
-                                        <Users className="h-3 w-3 mr-1" />
-                                        {job.recruitmentTarget}
-                                    </Badge>
-                                </div>
-                                <div className="flex items-center text-sm text-gray-600 space-x-4">
-                                    <div className="flex items-center">
-                                        <MapPin className="h-4 w-4 mr-1" />
-                                        {job.jobLocation}
-                                    </div>
-                                    <div className="flex items-center">
-                                        <Calendar className="h-4 w-4 mr-1" />
-                                        更新时间: {job.lastUpdatedTime}
-                                    </div>
-                                    <div className="flex items-center">
-                                        <Clock className="h-4 w-4 mr-1" />
-                                        截止时间: {job.deadline}
-                                    </div>
-                                </div>
-                            </div>
-                            <div className="flex flex-col space-y-2">
-                                <Button className="bg-blue-500 hover:bg-blue-600">立即投递</Button>
-                                {job.jobAnnouncement && (
-                                    <Button variant="outline" className="text-green-600 border-green-600 hover:bg-green-50 bg-transparent" asChild>
-                                        <a href={job.jobAnnouncement} target="_blank" rel="noopener noreferrer">
-                                            查看公告
-                                        </a>
-                                    </Button>
-                                )}
-                            </div>
-                        </div>
-                    </CardHeader>
-                </Card>
-
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                    {/* Main Content */}
-                    <div className="lg:col-span-2 space-y-6">
-                        {/* Job Description */}
-                        <Card>
-                            <CardHeader>
-                                <CardTitle>备注</CardTitle>
-                            </CardHeader>
-                            <CardContent>
-                                <p className="text-gray-700 leading-relaxed">{job.remarks || "-"}</p>
-                            </CardContent>
-                        </Card>
-                    </div>
-
-                    {/* Sidebar */}
-                    <div className="space-y-6">
-                        {/* Company Info */}
-                        <Card>
-                            <CardHeader>
-                                <CardTitle>公司信息</CardTitle>
-                            </CardHeader>
-                            <CardContent className="space-y-4">
-                                <div>
-                                    <h4 className="font-medium text-gray-900 mb-1">公司名称</h4>
-                                    <p className="text-gray-600">{job.companyName}</p>
-                                </div>
-                                <Separator />
-                                <div>
-                                    <h4 className="font-medium text-gray-900 mb-1">公司类型</h4>
-                                    <p className="text-gray-600">{job.companyType}</p>
-                                </div>
-                                <Separator />
-                                <div>
-                                    <h4 className="font-medium text-gray-900 mb-1">工作地点</h4>
-                                    <p className="text-gray-600">{job.jobLocation }</p>
-                                </div>
-                            </CardContent>
-                        </Card>
-
-                        {/* Application Status */}
-                        <Card>
-                            <CardHeader>
-                                <CardTitle>投递状态</CardTitle>
-                            </CardHeader>
-                            <CardContent>
-                                <div className="text-center py-4">
-                                    <div className="inline-flex items-center px-3 py-1 rounded-full text-sm bg-gray-100 text-gray-600 mb-4">
-                                        {job.deliveryProgress}
-                                    </div>
-                                    <p className="text-sm text-gray-500 mb-4">您还未投递此职位</p>
-                                    <Button className="w-full bg-blue-500 hover:bg-blue-600">立即投递简历</Button>
-                                </div>
-                            </CardContent>
-                        </Card>
-
-                        {/* Related Links */}
-                        {job.relatedLink && (
-                            <Card>
-                                <CardHeader>
-                                    <CardTitle>相关链接</CardTitle>
-                                </CardHeader>
-                                <CardContent>
-                                    <Button variant="outline" className="w-full bg-transparent" asChild>
-                                        <a href={job.relatedLink} target="_blank" rel="noopener noreferrer">
-                                            <ExternalLink className="h-4 w-4 mr-2" />
-                                            查看更多信息
-                                        </a>
-                                    </Button>
-                                </CardContent>
-                            </Card>
-                        )}
-                    </div>
-                </div>
+        <div className="mx-auto max-w-6xl px-4 pb-12 pt-7 sm:px-8">
+            <Button variant="ghost" onClick={() => router.back()} className="mb-6 -ml-3 text-slate-500"><ArrowLeft />返回招聘列表</Button>
+            <section className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-9">
+                <div className="eyebrow">招聘详情</div>
+                <div className="mt-4 flex flex-col justify-between gap-6 sm:flex-row sm:items-center"><div><h1 className="text-3xl font-semibold tracking-tight text-slate-950">{job.companyName}</h1><div className="mt-4 flex flex-wrap gap-2">{[job.companyType, job.recruitmentType, job.recruitmentTarget].filter(Boolean).map((value,i) => <span className="soft-tag" key={i}>{value}</span>)}</div></div>
+                {applyUrl ? <Button asChild size="lg"><a href={applyUrl} target="_blank" rel="noopener noreferrer">前往投递<ExternalLink /></a></Button> : <Button size="lg" disabled>投递链接待补充</Button>}</div>
+                <div className="mt-7 flex flex-wrap gap-x-7 gap-y-3 border-t border-slate-100 pt-5 text-sm text-slate-500"><span className="inline-flex items-start gap-2"><MapPin className="h-4 w-4 shrink-0" />{job.jobLocation || "地点待补充"}</span><span className="inline-flex items-center gap-2"><Calendar className="h-4 w-4" />{job.lastUpdatedTime || "日期待补充"} 更新</span></div>
+            </section>
+            <div className="mt-6 grid items-start gap-6 lg:grid-cols-[1fr_300px]">
+                <div className="space-y-6"><section className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8"><h2 className="flex items-center gap-2 text-lg font-semibold"><Briefcase className="h-5 w-5 text-blue-600" />招聘岗位</h2><p className="mt-2 text-sm text-slate-500">岗位要求与具体投递方式，请以招聘方原始公告为准。</p><div className="mt-6 flex flex-wrap gap-2">{positions.length ? positions.map((position,i) => <span key={i} className="max-w-full rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-sm leading-7 text-slate-700 [overflow-wrap:anywhere]">{position}</span>) : <p className="text-sm text-slate-400">暂无岗位描述</p>}</div></section>
+                <section className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8"><h2 className="text-lg font-semibold">补充说明</h2><p className="mt-4 whitespace-pre-wrap break-words text-sm leading-7 text-slate-600">{job.remarks?.replace(/；?GF简历ID:[^；\s]+/g, "") || "暂无补充说明，请查看招聘公告。"}</p>{job.internalReferralCode && job.internalReferralCode !== "-" && <div className="mt-5 rounded-lg bg-blue-50 p-4 text-sm text-blue-800">内推码：<code className="font-semibold">{job.internalReferralCode}</code></div>}</section></div>
+                <aside className="rounded-2xl border border-slate-200 bg-white p-6 lg:sticky lg:top-24"><div className="eyebrow">投递前确认</div><div className="mt-6 space-y-5 text-sm"><div><p className="text-xs text-slate-400">投递截止</p><p className="mt-2 font-medium">{job.deadline || "暂未注明"}</p></div><div><p className="text-xs text-slate-400">面向对象</p><p className="mt-2 font-medium">{job.recruitmentTarget || "请查看原始公告"}</p></div></div><div className="mt-6 border-t border-slate-100 pt-5">{noticeUrl && <Button variant="outline" asChild className="w-full"><a href={noticeUrl} target="_blank" rel="noopener noreferrer">查看原始公告<ExternalLink /></a></Button>}<p className="mt-3 text-xs leading-6 text-slate-400">投递将在招聘来源网站中完成，请留意对方页面的招聘进度。</p></div></aside>
             </div>
         </div>
     )
-} 
+}

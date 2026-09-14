@@ -179,16 +179,8 @@ export default function GatherSourcesPage() {
       <div className="mx-auto max-w-[1440px] px-6 py-5">
         <section className="rounded-lg border border-surface-border bg-white px-5 py-4 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-md border border-blue-100 bg-blue-50 text-blue-600">
-                <Database className="h-5 w-5" />
-              </div>
-              <div>
-                <h1 className="text-xl font-semibold text-content-primary">采集源管理</h1>
-                <p className="text-sm text-content-tertiary">管理可复用的招聘来源、执行记录和草稿产出</p>
-              </div>
-            </div>
-            <div className="grid grid-cols-4 gap-2 text-sm">
+            <h1 className="text-sm font-semibold text-slate-700">采集结果统计</h1>
+            <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
               <div className="rounded-md bg-emerald-50 px-3 py-2 text-emerald-700">新增 {stats.insert}</div>
               <div className="rounded-md bg-blue-50 px-3 py-2 text-blue-700">更新 {stats.update}</div>
               <div className="rounded-md bg-slate-50 px-3 py-2 text-slate-600">无变化 {stats.unchanged}</div>

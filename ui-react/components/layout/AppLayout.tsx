@@ -54,7 +54,7 @@ function AdminDomainNavFallback({ pathname }: { pathname: string | null }) {
 
 function AdminDomainNavContent({ pathname, agentScoped, sourceScoped }: { pathname: string | null; agentScoped: boolean; sourceScoped: boolean }) {
   return (
-    <nav className="flex items-center gap-1 rounded-lg bg-slate-50 p-1">
+    <nav className="flex min-w-0 items-center gap-1 overflow-x-auto whitespace-nowrap rounded-xl bg-slate-100/70 p-1">
       {adminDomains.map((domain) => {
         const active = agentScoped
           ? domain.href === "/admin/progress"
@@ -264,13 +264,13 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   }, [userInfo, setUserInfo]);
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col">
+    <div className="min-h-screen bg-[#f7f8fa] flex flex-col">
       {/* 顶部导航栏 */}
-      <header className="bg-white border-b fixed top-0 left-0 right-0 z-10">
-        <div className="px-10">
+      <header className="bg-white/95 backdrop-blur-xl border-b border-slate-200/80 fixed top-0 left-0 right-0 z-30">
+        <div className="px-4 sm:px-8">
           <div className="flex justify-between items-center h-16">
-            <div className="flex items-center space-x-8">
-              <div className="flex items-center">
+            <div className="flex min-w-0 items-center gap-4 sm:gap-8">
+              <div className="flex shrink-0 items-center">
                 {pathname?.startsWith("/admin") ? (
                   <div className="h-16 flex items-center justify-center font-bold text-xl tracking-wide mb-0 select-none">
                     <a
@@ -278,7 +278,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                       className="inline-flex items-center rounded-md transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
                       title="返回用户端"
                     >
-                      <PiLogo />
+                      <PiLogo wordmarkClassName="hidden sm:inline whitespace-nowrap" />
                     </a>
                   </div>
                 ) : (
@@ -292,7 +292,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                   <AdminDomainNav pathname={pathname} />
                 </Suspense>
               ) : (
-                <nav className="flex space-x-6">
+                <nav className="flex items-center gap-4 text-sm sm:gap-7">
                   <a
                     href="/"
                     className={`${
@@ -326,12 +326,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 </nav>
               )}
             </div>
-            <div className="flex items-center space-x-4">
-              <Bell className="h-5 w-5 text-gray-500" />
+            <div className="ml-3 flex shrink-0 items-center gap-3">
+              {!pathname?.startsWith("/admin") && <span className="hidden text-xs text-slate-400 lg:block">让每一步求职更清晰</span>}
               {userInfo ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <span className="flex items-center cursor-pointer">
+                    <span className="flex items-center cursor-pointer rounded-full border border-slate-200 p-1">
                       <img
                         src={userInfo.avatar}
                         alt="avatar"
@@ -456,8 +456,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <main className="flex-grow pt-16">{children}</main>
 
       {!pathname?.startsWith("/admin") && (
-        <footer className="bg-white border-t py-6 mt-auto">
-          <div className="px-10">
+        <footer className="border-t border-slate-200/70 py-7 mt-auto">
+          <div className="px-4 sm:px-8">
             <div className="flex items-center justify-center text-center">
               <p className="text-sm text-gray-500">© {new Date().getFullYear()} 求职派 - 专注于校园招聘信息</p>
             </div>

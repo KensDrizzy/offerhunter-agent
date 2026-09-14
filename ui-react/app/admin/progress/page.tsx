@@ -333,7 +333,7 @@ export default function ProgressPage() {
         ? {
             tone: "success",
             label: "成功完成",
-            description: "作业链已完成清洗和发布，结果已写入正式职位库。",
+            description: "任务已完成清洗和发布，结果已写入正式职位库。",
           }
         : runState === 2 && gatherStats && gatherStats.total > 0 && gatherStats.actionable === 0
           ? {
@@ -718,16 +718,16 @@ export default function ProgressPage() {
   };
 
   return (
-    <div className="min-h-full bg-[#f6f8fb] xl:h-full xl:min-h-0 xl:overflow-hidden">
-      <div className="mx-auto max-w-[1480px] px-6 py-6 xl:flex xl:h-full xl:flex-col">
-        <section className="mb-5 shrink-0 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+    <div className="min-h-full">
+      <div className="mx-auto max-w-[1480px] px-4 py-5 sm:px-6">
+        <section className="mb-5 shrink-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <h2 className="text-base font-semibold text-slate-950">
-                Agent 作业链
+                执行进度
               </h2>
               <p className="text-sm text-slate-500">
-                从采集源到正式职位库的自动处理路径。
+                采集 · 提取 · 清洗 · 发布
               </p>
             </div>
             <div className="flex items-center gap-3 text-sm text-slate-500">
@@ -763,7 +763,7 @@ export default function ProgressPage() {
             <span className="text-current/80">{runSummary.description}</span>
           </div>
 
-          <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-5">
+          <div className="mt-4 grid grid-cols-2 gap-2 min-[1100px]:grid-cols-5">
             {progressNodes.map((node, index) => {
               const visualState = getStepVisualState(index);
               const Icon = node.icon;
@@ -774,13 +774,13 @@ export default function ProgressPage() {
                   type="button"
                   onClick={() => setCurrentStep(index)}
                   className={cn(
-                    "min-h-[96px] rounded-lg border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2",
+                    "min-h-[84px] last:col-span-2 min-[1100px]:last:col-span-1 rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2",
                     stepStateClass[visualState]
                   )}
                   aria-current={visualState === "active" ? "step" : undefined}
                 >
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex items-center justify-between gap-1">
+                    <div className="flex min-w-0 items-center gap-2">
                       <span
                         className={cn(
                           "flex h-9 w-9 shrink-0 items-center justify-center rounded-md",
@@ -793,7 +793,7 @@ export default function ProgressPage() {
                           <Icon className="h-4 w-4" />
                         )}
                       </span>
-                      <span className="truncate text-sm font-semibold leading-5 text-slate-950">
+                      <span className="whitespace-nowrap text-sm font-semibold leading-5 text-slate-950">
                         {node.title}
                       </span>
                     </div>
@@ -815,11 +815,11 @@ export default function ProgressPage() {
           </div>
         </section>
 
-        <div className="grid items-stretch gap-5 xl:min-h-0 xl:flex-1 xl:gap-3 xl:[--progress-col:calc((100%_-_88px)_/_5)] xl:grid-cols-[calc(var(--progress-col)_+_20px)_var(--progress-col)_var(--progress-col)_var(--progress-col)_calc(var(--progress-col)_+_20px)]">
-          <section className="min-h-0 rounded-lg border border-slate-200 bg-white p-6 shadow-sm xl:col-span-2 xl:overflow-y-auto">
+        <div className="grid items-stretch gap-5 min-[1100px]:grid-cols-[1.1fr_1fr]">
+          <section className="min-h-0 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
             <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
               <div className="min-w-0 flex-1 text-sm text-slate-500">
-                模型由系统根据输入内容自动选择。
+                新建采集 · 自动选择处理方式
               </div>
               <div className="flex flex-wrap items-center gap-3">
                 {selectedFile && (
@@ -855,8 +855,9 @@ export default function ProgressPage() {
                   value={inputValue}
                   onChange={(event) => setInputValue(event.target.value)}
                   disabled={isRunning}
-                  placeholder="任务投料：支持招聘链接、职位 JD、HTML 文本。表格 / 图片可以拖拽到下方附件区域，或通过附件上传。"
-                  className="min-h-[150px] resize-none rounded-lg border-slate-200 bg-slate-50/70 px-4 py-3 text-sm leading-6 shadow-inner placeholder:text-slate-400 focus-visible:ring-blue-500"
+                  placeholder="粘贴招聘网址，或输入需要整理的招聘原文…"
+                  aria-label="招聘线索"
+                  className="min-h-[190px] resize-y rounded-lg border-slate-200 bg-slate-50/70 px-4 py-3 text-sm leading-6 placeholder:text-slate-400 focus-visible:ring-blue-500"
                 />
               </div>
 
@@ -889,7 +890,7 @@ export default function ProgressPage() {
                   />
                   {selectedFile ? (
                     <div className="flex w-full items-center justify-between gap-3 rounded-md border border-slate-200 bg-slate-50 px-4 py-3">
-                      <div className="flex min-w-0 items-center gap-3">
+                      <div className="flex min-w-0 items-center gap-2">
                         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-blue-100 text-blue-700">
                           <FileText className="h-5 w-5" />
                         </span>
@@ -934,27 +935,27 @@ export default function ProgressPage() {
 
           </section>
 
-          <aside className="min-h-0 xl:col-span-3">
-            <section className="flex min-h-[360px] flex-col overflow-hidden rounded-lg border border-slate-900 bg-slate-950 shadow-sm xl:h-full xl:min-h-0">
-              <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+          <aside className="min-h-0">
+            <section className="flex h-full min-h-[430px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white">
+              <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
                 <div>
-                  <h2 className="text-sm font-semibold text-white">
+                  <h2 className="text-sm font-semibold text-slate-900">
                     执行记录
                   </h2>
                   <p className="mt-0.5 text-xs text-slate-400">
-                    SSE 实时事件流
+                    实时执行记录
                   </p>
                 </div>
-                <span className="rounded-md bg-white/10 px-2.5 py-1 text-xs font-medium text-slate-200">
+                <span className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">
                   {logs.length} 条
                 </span>
               </div>
 
-              <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 [scrollbar-gutter:stable]">
+              <div className="min-h-0 max-h-[520px] flex-1 overflow-y-auto px-5 py-5 [scrollbar-gutter:stable]">
                 {logs.length === 0 ? (
-                  <div className="flex h-full flex-col items-center justify-center text-center text-slate-400">
+                  <div className="flex min-h-72 flex-col items-center justify-center text-center text-slate-400">
                     <CircleDashed className="h-8 w-8" />
-                    <div className="mt-3 text-sm">暂无执行事件</div>
+                    <div className="mt-3 text-sm">提交任务后，执行进度会显示在这里</div>
                   </div>
                 ) : (
                   <div className="space-y-3">
@@ -970,7 +971,7 @@ export default function ProgressPage() {
                           <div className="text-[11px] font-medium text-slate-500">
                             {log.time}
                           </div>
-                          <div className="mt-0.5 break-words font-mono text-xs leading-5 text-slate-200">
+                          <div className="mt-0.5 break-words text-sm leading-6 text-slate-600">
                             {log.message}
                           </div>
                         </div>

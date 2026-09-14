@@ -112,17 +112,9 @@ export default function CouponDetailPage() {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <header className="bg-white border-b">
-        <div className="full-w mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex justify-between items-center h-16">
-            <h1 className="text-2xl font-bold text-gray-900">
-              优惠券详情 - {couponId}
-            </h1>
-          </div>
-        </div>
-      </header>
       <div className="full-w mx-auto px-4 sm:px-6 lg:px-8 py-6">
         <div className="bg-white rounded-lg shadow p-6 mb-6">
+          <p className="mb-4 text-sm font-medium text-slate-600">优惠券 #{couponId} · 使用记录</p>
           <div className="overflow-x-auto mb-6">
             <Table>
               <TableHeader>
@@ -212,42 +204,12 @@ export default function CouponDetailPage() {
             </Table>
           </div>
 
-          {/* 分页组件 */}
-          <div className="flex justify-center">
-            <Pagination>
-              <PaginationContent>
-                <PaginationItem>
-                  <PaginationPrevious
-                    onClick={() => handlePageChange(pagination.page - 1)}
-                    disabled={pagination.page === 1}
-                  />
-                </PaginationItem>
-                {Array.from(
-                  { length: Math.ceil(pagination.total / pagination.size) },
-                  (_, i) => i + 1
-                ).map((page) => (
-                  <PaginationItem key={page}>
-                    <Button
-                      variant={page === pagination.page ? "default" : "outline"}
-                      size="sm"
-                      onClick={() => handlePageChange(page)}
-                    >
-                      {page}
-                    </Button>
-                  </PaginationItem>
-                ))}
-                <PaginationItem>
-                  <PaginationNext
-                    onClick={() => handlePageChange(pagination.page + 1)}
-                    disabled={
-                      pagination.page >=
-                      Math.ceil(pagination.total / pagination.size)
-                    }
-                  />
-                </PaginationItem>
-              </PaginationContent>
-            </Pagination>
-          </div>
+          {pagination.total > 0 && <div className="flex items-center justify-between gap-3 pt-4 text-sm text-slate-500">
+            <span>共 {pagination.total} 条使用记录</span><div className="flex items-center gap-3">
+            <Button variant="outline" size="sm" disabled={pagination.page <= 1} onClick={() => handlePageChange(pagination.page - 1)}>上一页</Button>
+            <span>{pagination.page} / {Math.max(1, Math.ceil(pagination.total / pagination.size))}</span>
+            <Button variant="outline" size="sm" disabled={pagination.page * pagination.size >= pagination.total} onClick={() => handlePageChange(pagination.page + 1)}>下一页</Button></div>
+          </div>}
         </div>
       </div>
     </div>

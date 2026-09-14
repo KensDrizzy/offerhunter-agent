@@ -1,7 +1,6 @@
 "use client"
 import React from "react"
 import { usePathname, useSearchParams } from "next/navigation"
-import { SidebarProvider, Sidebar, SidebarMenu, SidebarMenuItem, SidebarMenuButton, SidebarContent } from "@/components/ui/sidebar"
 import Link from "next/link"
 import {
     Activity,
@@ -32,7 +31,7 @@ interface SearchParamsLike {
 
 const collectMenu: AdminMenuItem[] = [
     {
-        label: "新建投料",
+        label: "新建采集",
         path: "/admin/entry",
         icon: FilePlus2,
         match: (pathname, searchParams) => pathname === "/admin/entry" && searchParams.get("tab") !== "tasks",
@@ -48,7 +47,7 @@ const collectMenu: AdminMenuItem[] = [
 ]
 
 const agentMenu: AdminMenuItem[] = [
-    { label: "作业链", path: "/admin/progress", icon: Bot },
+    { label: "运行工作台", path: "/admin/progress", icon: Bot },
     {
         label: "Agent任务",
         path: "/admin/progress/tasks",
@@ -94,52 +93,32 @@ function getMenu(pathname: string, searchParams: SearchParamsLike) {
     if (pathname === "/admin/sources" || pathname.startsWith("/admin/sources/") || searchParams.get("sourceId")) {
         return sourceMenu
     }
-    if (pathname === "/admin/llm-providers" || pathname === "/admin/llm-monitor" || pathname === "/admin/dict" || pathname === "/admin/users" || pathname === "/admin/coupon" || pathname === "/admin/user-config") {
+    if (pathname === "/admin/llm-providers" || pathname === "/admin/llm-monitor" || pathname === "/admin/dict" || pathname === "/admin/users" || pathname.startsWith("/admin/coupon") || pathname === "/admin/user-config") {
         return configMenu
     }
     return collectMenu
 }
 
+// AI-GENERATED AIDEV-NOTE: 导航直接展示页面入口，正文从实际操作区开始。
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
     const pathname = usePathname()
     const searchParams = useSearchParams()
     const menu = getMenu(pathname, searchParams)
     return (
-        <SidebarProvider
-            className="h-[calc(100svh-4rem)] min-h-0 overflow-hidden"
-            style={{ "--sidebar-width": "12rem" } as React.CSSProperties}
-        >
-            <div className="flex h-full min-h-0 w-full">
-                <Sidebar className="!top-16 !bottom-0 !h-auto border-r border-surface-border bg-white text-content-primary">
-                    <div className="w-full border-b border-surface-border" />
-                    <SidebarContent className="px-3 py-4">
-                        <SidebarMenu className="gap-1.5">
-                            {menu.map((item) => {
-                                const Icon = item.icon
-                                const active = item.match ? item.match(pathname, searchParams) : pathname === item.path.split("?")[0]
-                                return (
-                                    <SidebarMenuItem key={item.path}>
-                                        <SidebarMenuButton
-                                            asChild
-                                            isActive={active}
-                                            className={`h-10 justify-start rounded-md px-3 text-sm transition-all ${active
-                                                ? "!bg-blue-50 font-semibold !text-blue-600 shadow-sm"
-                                                : "font-medium text-content-secondary hover:bg-surface-hover hover:text-content-primary"
-                                                }`}
-                                        >
-                                            <Link href={item.path}>
-                                                <Icon className="h-4 w-4" />
-                                                <span>{item.label}</span>
-                                            </Link>
-                                        </SidebarMenuButton>
-                                    </SidebarMenuItem>
-                                )
-                            })}
-                        </SidebarMenu>
-                    </SidebarContent>
-                </Sidebar>
-                <main className="min-h-0 min-w-0 flex-grow overflow-y-auto bg-surface-muted">{children}</main>
-            </div>
-        </SidebarProvider>
+        <div className="flex min-h-[calc(100svh-4rem)] flex-col md:h-[calc(100svh-4rem)] md:flex-row md:overflow-hidden">
+            <aside className="flex shrink-0 flex-col border-b border-slate-200/80 bg-white md:w-52 md:border-b-0 md:border-r">
+                <nav aria-label="后台页面" className="flex gap-1 overflow-x-auto p-3 md:flex-col md:px-3 md:py-5">
+                    {menu.map(item => {
+                        const Icon = item.icon
+                        const active = item.match ? item.match(pathname, searchParams) : pathname === item.path.split("?")[0]
+                        return <Link key={item.path} href={item.path} aria-current={active ? "page" : undefined} className={`flex shrink-0 items-center gap-3 rounded-lg px-3 py-3 text-[13px] transition-colors ${active ? "bg-blue-50 font-semibold text-blue-700" : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"}`}><Icon className="h-[17px] w-[17px]" />{item.label}{active && <span className="ml-auto hidden h-1.5 w-1.5 rounded-full bg-blue-600 md:block" />}</Link>
+                    })}
+                </nav>
+                <div className="mt-auto hidden px-6 py-5 md:block"><Link href="/" className="text-xs text-slate-400 hover:text-blue-600">浏览用户端 ↗</Link></div>
+            </aside>
+            <main className="admin-workspace min-h-0 min-w-0 flex-1 overflow-y-auto">
+                {children}
+            </main>
+        </div>
     )
 }

@@ -2,29 +2,51 @@
 import {useEffect, useState} from "react";
 import {fetchLlmCalls, fetchLlmOverview, fetchLlmCallDetail, LlmCall, LlmCallDetail, LlmOverview} from "@/lib/api";
 
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { RefreshCw } from "lucide-react";
+
+// AI-GENERATED AIDEV-NOTE: 加载失败与无调用记录分别显示，避免将未知指标展示为零。
 export default function LlmMonitorPage() {
     const [o, setO] = useState<LlmOverview | null>(null);
     const [calls, setCalls] = useState<LlmCall[]>([]);
-    const [page, setPage] = useState(1);
+    const [page, setPage] = useState<number>(1);
+    const [loading, setLoading] = useState<boolean>(true);
+    const [error, setError] = useState<string>("");
     const [total, setTotal] = useState(0);
     const size = 20;
     const totalPages = Math.ceil(total / size);
     const [detail, setDetail] = useState<LlmCallDetail | null>(null);
 
-    const load = (p: number) => {
-        fetchLlmOverview(true).then(setO);
-        fetchLlmCalls(true, p, size).then(r => { setCalls(r.list); setTotal(r.total); setPage(r.page) });
+    const load = async (p: number) => {
+        setLoading(true); setError("");
+        try {
+            const [overview, result] = await Promise.all([fetchLlmOverview(true), fetchLlmCalls(true, p, size)]);
+            setO(overview); setCalls(result.list); setTotal(result.total); setPage(result.page);
+        } catch { setError("调用记录加载失败，请重试。"); }
+        finally { setLoading(false); }
     };
-    useEffect(() => load(1), []);
-
-    return <main className="p-8 space-y-6"><h1 className="text-2xl font-bold">大模型监控</h1>
-        <div className="grid grid-cols-4 gap-4">{[["调用次数", o?.calls ?? 0], ["成功率", `${(o?.successRate ?? 0).toFixed(1)}%`], ["平均耗时", `${(o?.averageDurationMs ?? 0).toFixed(0)} ms`], ["预估费用", `$${o?.estimatedCost ?? 0}`]].map(([k, v]) =>
-            <div key={k} className="rounded border bg-white p-4">
-                <div className="text-gray-500">{k}</div>
-                <div className="text-2xl font-bold">{v}</div>
+    const openDetail = async (id: string) => {
+        try { setDetail(await fetchLlmCallDetail(true, id)); }
+        catch { setError("调用详情加载失败，请重试。"); }
+    };
+    useEffect(() => { void load(1); }, []);
+    const metrics = [
+        ["累计调用", o?.calls],
+        ["成功率", o && o.calls > 0 ? `${o.successRate.toFixed(1)}%` : undefined],
+        ["平均耗时", o && o.calls > 0 ? `${o.averageDurationMs.toFixed(0)} ms` : undefined],
+        ["预估费用", o?.estimatedCost == null ? undefined : `$${o.estimatedCost}`],
+    ];
+    return <main className="p-4 sm:p-6 space-y-6">
+        <header className="flex items-center justify-between gap-4"><h1 className="text-base font-semibold text-slate-800">模型调用记录</h1><Button variant="outline" disabled={loading} onClick={() => load(page)}><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}/>刷新</Button></header>
+        {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">{metrics.map(([k, v]) =>
+            <div key={String(k)} className="rounded-2xl border border-slate-200 bg-white p-5">
+                <div className="text-xs text-slate-500">{k}</div>
+                <div className="mt-3 text-2xl font-semibold tabular-nums">{loading || error ? "—" : v ?? "—"}</div>
             </div>)}</div>
-        <div className="rounded border bg-white overflow-x-auto">
-            <table className="w-full text-sm">
+        <div className="rounded-2xl border border-slate-200 bg-white overflow-x-auto">
+            <table className="w-full min-w-[920px] text-sm">
                 <thead>
                 <tr className="border-b text-left">
                     <th className="p-3">时间</th>
@@ -41,7 +63,7 @@ export default function LlmMonitorPage() {
                     <th></th>
                 </tr>
                 </thead>
-                <tbody>{calls.map(c => <tr className="border-b cursor-pointer hover:bg-gray-50" key={c.id} onClick={() => fetchLlmCallDetail(true, c.id).then(setDetail)}>
+                <tbody>{(loading || !calls.length) && <tr><td colSpan={12} className="py-16 text-center text-slate-400">{loading ? "正在加载调用记录…" : error ? "暂时无法显示记录" : "还没有模型调用记录，运行 Agent 任务后可在这里查看。"}</td></tr>}{!loading && calls.map(c => <tr className="border-b cursor-pointer hover:bg-gray-50" key={c.id} onClick={() => openDetail(c.id)}>
                     <td className="p-3">{new Date(c.createTime).toLocaleString()}</td>
                     <td>{c.nickName || c.jobClawUserId || "-"}</td>
                     <td>{c.channel || "-"}</td>
@@ -53,15 +75,15 @@ export default function LlmMonitorPage() {
                     <td>{c.durationMs} ms</td>
                     <td>{c.totalTokens ?? "-"}</td>
                     <td>{c.estimatedCost == null ? "-" : `$${c.estimatedCost}`}</td>
-                    <td className="text-blue-500">详情</td>
+                    <td><Button variant="ghost" size="sm" onClick={e => { e.stopPropagation(); void openDetail(c.id); }}>详情</Button></td>
                 </tr>)}</tbody>
             </table>
         </div>
 
         {totalPages > 1 && <div className="flex justify-center gap-2">
-            <button disabled={page <= 1} onClick={() => load(page - 1)} className="rounded border px-3 py-1 disabled:opacity-40">上一页</button>
+            <button disabled={loading || page <= 1} onClick={() => load(page - 1)} className="rounded border px-3 py-1 disabled:opacity-40">上一页</button>
             <span className="px-3 py-1">{page} / {totalPages}</span>
-            <button disabled={page >= totalPages} onClick={() => load(page + 1)} className="rounded border px-3 py-1 disabled:opacity-40">下一页</button>
+            <button disabled={loading || page >= totalPages} onClick={() => load(page + 1)} className="rounded border px-3 py-1 disabled:opacity-40">下一页</button>
         </div>}
 
         {detail && <AdminDetailModal detail={detail} onClose={() => setDetail(null)} />}
@@ -69,12 +91,7 @@ export default function LlmMonitorPage() {
 }
 
 function AdminDetailModal({detail, onClose}: { detail: LlmCallDetail; onClose: () => void }) {
-    return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={onClose}>
-        <div className="max-h-[80vh] w-full max-w-2xl overflow-y-auto rounded-lg bg-white p-6 shadow-xl" onClick={e => e.stopPropagation()}>
-            <div className="mb-4 flex items-center justify-between">
-                <h3 className="text-lg font-bold">调用详情</h3>
-                <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-2xl leading-none">&times;</button>
-            </div>
+    return <Dialog open onOpenChange={open => !open && onClose()}><DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto rounded-2xl"><DialogHeader><DialogTitle>调用详情</DialogTitle></DialogHeader>
             <div className="space-y-3 text-sm">
                 <Row label="用户" value={detail.invocation.nickName || detail.invocation.jobClawUserId} />
                 <Row label="渠道" value={detail.invocation.channel} />
@@ -102,11 +119,10 @@ function AdminDetailModal({detail, onClose}: { detail: LlmCallDetail; onClose: (
                     {r.responseSample && <div><div className="text-gray-500 mb-1">返回</div><pre className="whitespace-pre-wrap rounded bg-gray-50 p-2 text-xs max-h-40 overflow-y-auto">{r.responseSample}</pre></div>}
                 </div>)}
             </>}
-        </div>
-    </div>;
+    </DialogContent></Dialog>;
 }
 
 function Row({label, value}: { label: string; value?: string | null }) {
     if (value == null) return null;
-    return <div className="flex"><span className="w-28 shrink-0 text-gray-500">{label}</span><span>{value}</span></div>;
+    return <div className="flex"><span className="w-28 shrink-0 text-gray-500">{label}</span><span className="min-w-0 break-words">{value}</span></div>;
 }

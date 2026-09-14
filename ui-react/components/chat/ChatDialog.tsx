@@ -1,5 +1,6 @@
 "use client";
 
+import { OPEN_JOB_ASSISTANT_EVENT } from "@/lib/chat-events";
 import { useEffect, useState } from "react";
 import { useLoginUser } from "@/hooks/useLoginUser";
 import { useWebSocket } from "@/hooks/useWebSocket";
@@ -25,6 +26,12 @@ export function ChatDialog({ onClose }: ChatDialogProps) {
     useWebSocket();
   const [minimized, setMinimized] = useState(false);
   const [currentAgent, setCurrentAgent] = useState("default");
+
+  useEffect(() => {
+    const restore = () => setMinimized(false);
+    window.addEventListener(OPEN_JOB_ASSISTANT_EVENT, restore);
+    return () => window.removeEventListener(OPEN_JOB_ASSISTANT_EVENT, restore);
+  }, []);
 
   useEffect(() => {
     if (userInfo) {
@@ -82,13 +89,13 @@ export function ChatDialog({ onClose }: ChatDialogProps) {
   }
 
   return (
-    <div className="fixed bottom-24 right-6 z-50 w-[400px] h-[560px] bg-white rounded-xl shadow-2xl border flex flex-col overflow-hidden">
+    <div className="fixed bottom-24 right-4 sm:right-6 z-50 w-[460px] max-w-[calc(100vw-2rem)] h-[600px] max-h-[calc(100dvh-8rem)] bg-white rounded-2xl shadow-2xl shadow-slate-900/15 border border-slate-200 flex flex-col overflow-hidden">
       {/* Header */}
-      <div className="bg-blue-600 text-white px-4 py-3 flex items-center justify-between">
+      <div className="bg-slate-900 text-white px-4 py-4 flex items-center justify-between">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="w-2 h-2 rounded-full bg-green-400 animate-pulse shrink-0" />
+          <div className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
           <span className="font-medium truncate">求职派助手</span>
-          <span className="text-xs opacity-75 bg-blue-500 px-1.5 py-0.5 rounded shrink-0">
+          <span className="text-xs opacity-75 bg-white/15 px-1.5 py-0.5 rounded shrink-0">
             {agentLabel}
           </span>
           {!connected && (
@@ -96,10 +103,10 @@ export function ChatDialog({ onClose }: ChatDialogProps) {
           )}
         </div>
         <div className="flex items-center gap-1 shrink-0">
-          <button onClick={() => setMinimized(true)} className="hover:bg-blue-700 rounded p-1 text-sm">
+          <button aria-label="最小化聊天" onClick={() => setMinimized(true)} className="hover:bg-white/10 rounded p-1 text-sm">
             ─
           </button>
-          <button onClick={onClose} className="hover:bg-blue-700 rounded p-1 text-sm">
+          <button aria-label="关闭聊天" onClick={onClose} className="hover:bg-white/10 rounded p-1 text-sm">
             ✕
           </button>
         </div>
@@ -111,7 +118,7 @@ export function ChatDialog({ onClose }: ChatDialogProps) {
       </div>
 
       {/* Agent Tags */}
-      <div className="border-t px-3 py-2 flex gap-1.5 overflow-x-auto">
+      <div className="border-t border-slate-100 px-3 py-2 flex flex-wrap gap-1.5">
         {visibleAgents.map((agent) => (
           <button
             key={agent.id}

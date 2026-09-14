@@ -866,7 +866,7 @@ export default function CouponPage() {
             <div className="text-sm text-content-tertiary">
               共 <span className="font-semibold text-content-primary">{pagination.total}</span> 张优惠券
             </div>
-            <Pagination>
+            {pagination.total > 0 && <Pagination>
               <PaginationContent>
                 <PaginationItem>
                   <PaginationPrevious
@@ -916,7 +916,7 @@ export default function CouponPage() {
                   />
                 </PaginationItem>
               </PaginationContent>
-            </Pagination>
+            </Pagination>}
           </div>
         </div>
       </div>

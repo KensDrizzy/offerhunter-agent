@@ -25,7 +25,6 @@ import com.git.hui.jobclaw.core.utils.json.IntBaseEnum;
 import com.git.hui.jobclaw.core.utils.json.JsonUtil;
 import com.git.hui.jobclaw.web.model.req.GatherReq;
 import com.git.hui.jobclaw.web.model.res.GatherVo;
-import com.google.common.base.Joiner;
 import io.micrometer.common.util.StringUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -62,8 +61,6 @@ import java.util.stream.Collectors;
 @Slf4j
 @Service
 public class OfferGatherService {
-    // 默认六行数据一组
-    private static final Integer SPLIT_LEN = 6;
     private static final String GF_JIANLI_HOST = "offer.gfjianli.com";
     private static final String GF_JIANLI_API = "https://api.gfjianli.com/api/c/resume/campusRecruitment";
     private static final int GF_JIANLI_IMPORT_LIMIT = 20;
@@ -224,35 +221,10 @@ public class OfferGatherService {
             throw new BizException(StatusEnum.UNEXPECT_ERROR, "不支持的文件类型");
         }
 
-        // 获取用户选中的模型
-        String model = req.model();
-
-        List<OcDraftEntity> insert = new ArrayList<>();
-        List<OcDraftEntity> update = new ArrayList<>();
-        List<OcDraftEntity> unchanged = new ArrayList<>();
-        StringBuilder builder;
-        int index = 0;
-        while (index < pair.getSecond().size()) {
-            builder = new StringBuilder();
-            builder.append(pair.getFirst()).append("\n");
-            List<String> items = pair.getSecond().subList(index, Math.min(index + SPLIT_LEN, pair.getSecond().size()));
-            builder.append(Joiner.on("\n").join(items));
-            index += SPLIT_LEN;
-
-            try {
-                // 文本解析
-                List<GatherOcDraftBo> list = gatherAiAgent.gatherByText(model, builder.toString());
-                log.info("大模型提取后业务对象是：{}", JsonUtil.toStr(list));
-                GatherVo tmp = gatherService.saveDraftDataList(DraftConvert.convert(list), context);
-                insert.addAll(safeDraftList(tmp.getInsertList()));
-                update.addAll(safeDraftList(tmp.getUpdateList()));
-                unchanged.addAll(safeDraftList(tmp.getUnchangedList()));
-            } catch (Exception e) {
-                log.error("解析失败，请检查大模型是否正常", e);
-            }
-        }
-
-        return new GatherVo().setInsertList(insert).setUpdateList(update).setUnchangedList(unchanged);
+        // AI-GENERATED AIDEV-NOTE: 全部批次校验通过才保存，失败不得被吞掉后标记成功。
+        List<GatherOcDraftBo> list = gatherAiAgent.gatherRecords(req.model(),
+                GatherSourceRecords.rows(pair.getFirst(), pair.getSecond())).requireComplete();
+        return gatherService.saveDraftDataList(DraftConvert.convert(list), context);
     }
 
     private List<OcDraftEntity> safeDraftList(List<OcDraftEntity> list) {
@@ -301,7 +273,15 @@ public class OfferGatherService {
         }
 
         return (s) -> {
-            return gatherAiAgent.gatherByAutoSplit(model, filePath);
+            // AI-GENERATED AIDEV-NOTE: 先取得完整网页，拒绝把 HTTP 错误页当作空采集结果。
+            try (var response = HttpRequest.get(sourceUrl).timeout(20_000).execute()) {
+                if (!response.isOk() || StringUtils.isBlank(response.body())) {
+                    throw new BizException(StatusEnum.UNEXPECT_ERROR, "网页获取失败：HTTP " + response.getStatus());
+                }
+                String input = "<header>采集要求：" + org.jsoup.nodes.Entities.escape(filePath)
+                        + "</header>" + response.body();
+                return gatherAiAgent.gatherByAutoSplit(model, input);
+            }
         };
     }
 
@@ -539,15 +519,9 @@ public class OfferGatherService {
             bytes = file.bytes();
         }
 
-        // 读取数据，进行拆分，用于多次与大模型交互；避免大模型返回结果截断
-        String datas = new String(bytes, "utf-8");
-        String[] lines = org.apache.commons.lang3.StringUtils.splitByWholeSeparator(datas, "\n");
-        String title = lines[0];
-        List<String> contents = new ArrayList<>();
-        for (int i = 1; i < lines.length; i++) {
-            contents.add(lines[i]);
-        }
-        return Pair.of(title, contents);
+        // AI-GENERATED AIDEV-NOTE: CSV 引号内换行属于字段内容，不能按物理行拆分。
+        var records = GatherSourceRecords.csv(new String(bytes, StandardCharsets.UTF_8));
+        return Pair.of("CSV 各记录已包含表头", records.stream().map(record -> record.content()).toList());
     }
 
     private Pair<String, List<String>> parseContentsFromExcel(GatherFileBo file) throws IOException {

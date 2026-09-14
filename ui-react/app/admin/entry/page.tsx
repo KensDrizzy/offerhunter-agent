@@ -832,7 +832,7 @@ function EntryContent({
                 <div className="border-b border-surface-border px-5 py-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h2 className="text-base font-semibold text-content-primary">职位线索投料</h2>
+                      <h2 className="text-base font-semibold text-content-primary">新建采集</h2>
                       <p className="mt-1 text-sm text-content-tertiary">选择数据类型后提交到异步采集任务，模型由系统自动匹配。</p>
                     </div>
                     <Button type="submit" disabled={!canSubmit} className="h-10 gap-2 bg-blue-600 px-5 hover:bg-blue-700">
@@ -992,7 +992,7 @@ function EntryContent({
                       <SelectedTypeIcon className="h-5 w-5" />
                     </div>
                     <div>
-                      <h3 className="text-sm font-semibold text-content-primary">当前投料配置</h3>
+                      <h3 className="text-sm font-semibold text-content-primary">采集配置</h3>
                       <p className="text-xs text-content-tertiary">提交前的任务元信息</p>
                     </div>
                   </div>

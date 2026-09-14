@@ -88,7 +88,9 @@ interface ProviderConfig {
 
 export default function PreferenceSection() {
   const { toast } = useToast();
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [fetching, setFetching] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string>("");
   const [preference, setPreference] = useState<UserPreference>({});
   const [addApiDialogOpen, setAddApiDialogOpen] = useState(false);
   const [editingProvider, setEditingProvider] = useState<string | null>(null);
@@ -114,12 +116,13 @@ export default function PreferenceSection() {
   }, []);
 
   const loadPreference = async () => {
+    setFetching(true); setLoadError("");
     try {
       const data = await getUserPreference();
       setPreference(data || {});
     } catch (error) {
-      console.error("加载偏好配置失败:", error);
-    }
+      setLoadError("偏好设置暂时无法加载，请稍后重试。");
+    } finally { setFetching(false); }
   };
 
   const getAvailableModels = (type: string): string[] => {
@@ -512,6 +515,10 @@ export default function PreferenceSection() {
     return option?.label || type;
   };
 
+  // AI-GENERATED AIDEV-NOTE: 配置读取失败时不展示可保存的默认值。
+  if (fetching) return <div className="empty-panel">正在加载偏好设置…</div>;
+  if (loadError) return <div role="alert" className="empty-panel"><p>{loadError}</p><Button variant="outline" className="mt-4" onClick={loadPreference}>重新加载</Button></div>;
+
   return (
     <div className="max-w-4xl mx-auto">
       <div className="font-bold text-lg mb-6">偏好设置</div>
@@ -519,7 +526,7 @@ export default function PreferenceSection() {
       <div className="space-y-6">
         <Card>
           <CardHeader>
-            <CardTitle>画像收集方式</CardTitle>
+            <CardTitle className="text-base">画像收集方式</CardTitle>
             <CardDescription>
               选择如何收集您的个人画像：AI 生成问题或预设问题
             </CardDescription>
@@ -546,9 +553,9 @@ export default function PreferenceSection() {
 
         <Card>
           <CardHeader>
-            <CardTitle>通知渠道优先级</CardTitle>
+            <CardTitle className="text-base">通知渠道优先级</CardTitle>
             <CardDescription>
-              选择您希望接收通知的渠道，拖拽可调整优先级顺序
+              按选择顺序设置通知渠道的优先级
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -589,9 +596,10 @@ export default function PreferenceSection() {
           </CardContent>
         </Card>
 
+        <details className="rounded-xl border border-slate-200 p-4"><summary className="cursor-pointer text-sm font-medium">高级设置 · 模型与 API</summary><p className="my-3 text-xs leading-6 text-slate-500">通常可以直接使用系统默认模型；需要自定义服务时再调整以下配置。</p>
         <Card>
           <CardHeader>
-            <CardTitle>模型偏好配置</CardTitle>
+            <CardTitle className="text-base">模型偏好配置</CardTitle>
             <CardDescription>
               选择您偏好的模型，用于不同的任务场景
             </CardDescription>
@@ -636,7 +644,7 @@ export default function PreferenceSection() {
 
         <Card>
           <CardHeader>
-            <CardTitle>API 配置</CardTitle>
+            <CardTitle className="text-base">API 配置</CardTitle>
             <CardDescription>
               添加和管理您的 API Key 配置
             </CardDescription>
@@ -750,6 +758,7 @@ export default function PreferenceSection() {
             )}
           </CardContent>
         </Card>
+        </details>
       </div>
 
       {addApiDialogOpen && (

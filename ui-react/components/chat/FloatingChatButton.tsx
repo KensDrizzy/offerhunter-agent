@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { OPEN_JOB_ASSISTANT_EVENT } from "@/lib/chat-events";
+import { useEffect, useState } from "react";
 import { MessageCircle, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -11,7 +12,12 @@ interface FloatingChatButtonProps {
 }
 
 export function FloatingChatButton({ hasUnread }: FloatingChatButtonProps) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<boolean>(false);
+  useEffect(() => {
+    const openAssistant = () => setOpen(true);
+    window.addEventListener(OPEN_JOB_ASSISTANT_EVENT, openAssistant);
+    return () => window.removeEventListener(OPEN_JOB_ASSISTANT_EVENT, openAssistant);
+  }, []);
 
   return (
     <>
@@ -19,6 +25,7 @@ export function FloatingChatButton({ hasUnread }: FloatingChatButtonProps) {
 
       <div className="fixed bottom-6 right-6 z-50">
         <Button
+          aria-label={open ? "收起求职助手" : "打开求职助手"}
           onClick={() => setOpen(!open)}
           className="h-14 w-14 rounded-full shadow-lg bg-blue-600 hover:bg-blue-700 text-white"
           size="icon"

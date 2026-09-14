@@ -3,6 +3,8 @@ import { useState, useEffect, useMemo, useCallback, type MouseEvent as ReactMous
 import { useRouter, useSearchParams } from "next/navigation"
 import { ExternalLink, FileSearch, Loader2, Search, Trash2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { DraftEvidence } from "@/components/admin/DraftEvidence"
+import { Textarea } from "@/components/ui/textarea"
 import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { TablePagination } from "@/components/ui/table-pagination"
@@ -70,15 +72,9 @@ const DRAFT_TABLE_COLUMNS: DraftColumnConfig[] = [
     { key: "select", label: "选择", minWidth: 48, maxWidth: 80, align: "center" },
     { key: "updatedAt", label: "招聘时间", minWidth: 120, maxWidth: 180 },
     { key: "companyName", label: "公司名称", minWidth: 180, maxWidth: 340 },
-    { key: "companyType", label: "类型", minWidth: 80, maxWidth: 120 },
-    { key: "industry", label: "所属行业", minWidth: 110, maxWidth: 200 },
     { key: "location", label: "工作地点", minWidth: 120, maxWidth: 220 },
-    { key: "recruitmentType", label: "招聘类型", minWidth: 104, maxWidth: 180 },
-    { key: "target", label: "招聘对象", minWidth: 116, maxWidth: 180 },
     { key: "position", label: "岗位", minWidth: 170, maxWidth: 340 },
     { key: "state", label: "状态", minWidth: 96, maxWidth: 150 },
-    { key: "process", label: "待处理", minWidth: 96, maxWidth: 150 },
-    { key: "link", label: "链接", minWidth: 120, maxWidth: 220 },
     { key: "action", label: "操作", minWidth: 120, maxWidth: 176, align: "right", sticky: true },
 ]
 
@@ -177,22 +173,9 @@ function recruitmentTypeBadgeClass(value: string) {
     return "border-slate-200 bg-slate-100 text-slate-700"
 }
 
+// AI-GENERATED AIDEV-NOTE: 列表与编辑框展示同一持久化值，不在展示阶段推算毕业年份。
 function normalizeRecruitmentTargetForDisplay(draft: DraftItem) {
-    const target = compactText(draft.recruitmentTarget)
-    if (!draft.recruitmentType?.includes("秋招")) {
-        return target
-    }
-
-    const year = draft.lastUpdatedTime?.match(/20\d{2}/)?.[0]
-    if (!year) {
-        return target
-    }
-
-    const nextYear = String(Number(year) + 1)
-    return target
-        .replace(new RegExp(`${year}届毕业生`, "g"), `${nextYear}年毕业生`)
-        .replace(new RegExp(`${year}届`, "g"), `${nextYear}年毕业生`)
-        .replace(new RegExp(`${year}年毕业生`, "g"), `${nextYear}年毕业生`)
+    return compactText(draft.recruitmentTarget)
 }
 
 function ValueTooltip({ value, children }: { value?: string | null; children: ReactNode }) {
@@ -308,6 +291,7 @@ export default function DraftsPage() {
     const [pageSize, setPageSize] = useState(PAGE_SIZE)
     const [total, setTotal] = useState(0)
     const [filters, setFilters] = useState<DraftListQuery>(initialFilters)
+    const [query, setQuery] = useState<DraftListQuery>(initialFilters)
     const [selectedIds, setSelectedIds] = useState<number[]>([])
     const [publishLoading, setPublishLoading] = useState(false)
     const [publishOneLoadingId, setPublishOneLoadingId] = useState<number | null>(null)
@@ -335,39 +319,16 @@ export default function DraftsPage() {
     )
     const allVisibleSelected = visibleDraftIds.length > 0 && visibleDraftIds.every((id) => selectedIdSet.has(id))
 
-    // AIDEV-NOTE: AI-GENERATED task link filter
+    // AIDEV-NOTE: AI-GENERATED 查询按钮提交筛选，来源上下文切换时同步重置。
     useEffect(() => {
-        setFilters((prev) => {
-            if (linkedDraftIds) {
-                return prev.draftIds === linkedDraftIds ? prev : { ...prev, draftIds: linkedDraftIds }
-            }
-            if (!prev.draftIds) {
-                return prev
-            }
-            const next = { ...prev }
-            delete next.draftIds
-            return next
-        })
-        setSelectedIds([])
-        setPage(1)
-    }, [linkedDraftIds])
-
-    useEffect(() => {
-        setFilters((prev) => ({
-            ...prev,
-            sourceId: sourceId ? Number(sourceId) : undefined,
-            sourceTaskId: sourceTaskId ? Number(sourceTaskId) : undefined,
-            runnerType: runnerType || undefined,
-        }))
-        setSelectedIds([])
-        setPage(1)
-    }, [runnerType, sourceId, sourceTaskId])
+        setFilters(initialFilters); setQuery(initialFilters); setSelectedIds([]); setPage(1)
+    }, [initialFilters])
 
     const fetchData = async (params: DraftListQuery = {}) => {
         setLoading(true)
         setError(null)
         try {
-            const res: DraftListResponse = await fetchDraftList({ page, size: pageSize, ...filters, ...params })
+            const res: DraftListResponse = await fetchDraftList({ page, size: pageSize, ...query, ...params })
             setDrafts(res.list)
             setTotal(res.total)
         } catch (e: any) {
@@ -384,11 +345,11 @@ export default function DraftsPage() {
         getConfigValue('oc', 'RecruitmentTargetEnum').then(setRecruitmentTarget);
         getConfigValue('oc', 'DraftProcessEnum').then(setProcessStates);
         // eslint-disable-next-line
-    }, [page, pageSize, filters])
+    }, [page, pageSize, query])
 
     useEffect(() => {
         setSelectedIds([])
-    }, [page, pageSize, filters])
+    }, [page, pageSize, query])
 
     useEffect(() => {
         const nextActionWidth = drafts.some((draft) => draft.toProcess !== 1) ? 176 : 128
@@ -402,11 +363,11 @@ export default function DraftsPage() {
             value = ''
         }
         setFilters((prev) => ({ ...prev, [key]: value }))
-        setPage(1)
     }
 
     const resetFilters = () => {
         setFilters(initialFilters)
+        setQuery({...initialFilters})
         setSelectedIds([])
         setPage(1)
     }
@@ -652,7 +613,7 @@ export default function DraftsPage() {
                                     <X className="h-4 w-4" />
                                     重置
                                 </Button>
-                                <Button variant="outline" className="h-10 gap-2" onClick={() => fetchData()} disabled={loading}>
+                                <Button variant="outline" className="h-10 gap-2" onClick={() => { setPage(1); setQuery({...filters}) }} disabled={loading}>
                                     {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
                                     查询
                                 </Button>
@@ -666,7 +627,7 @@ export default function DraftsPage() {
                                     批量删除
                                 </Button>
                                 <Button className="h-10" onClick={handlePublish} disabled={publishLoading || selectedPublishableIds.length === 0}>
-                                    {publishLoading ? "发布中..." : "同步职位"}
+                                    {publishLoading ? "发布中..." : "批量发布"}
                                 </Button>
                             </div>
                         </div>
@@ -690,7 +651,7 @@ export default function DraftsPage() {
                                         {linkedDraftIdList.length > 8 && <span>+{linkedDraftIdList.length - 8}</span>}
                                     </>
                                 ) : (
-                                    <span>按当前上下文过滤草稿列表</span>
+                                    <span>仅显示当前来源的草稿</span>
                                 )}
                                 <Button
                                     size="sm"
@@ -744,20 +705,14 @@ export default function DraftsPage() {
                                             <TableRow key={draft.id} className="bg-white">
                                                 <TableCell className="whitespace-nowrap text-center"><input type="checkbox" checked={selectedIdSet.has(draft.id)} onChange={e => handleSelectOne(draft.id, e.target.checked)} /></TableCell>
                                                 <TableCell className="whitespace-nowrap text-content-tertiary">{compactText(draft.lastUpdatedTime)}</TableCell>
-                                                <TableCell className="whitespace-normal break-all font-medium leading-6 text-content-primary" title={draft.companyName}>{compactText(draft.companyName)}</TableCell>
-                                                <TableCell className="whitespace-nowrap"><Badge variant="outline" className={companyTypeBadgeClass(draft.companyType)}>{compactText(draft.companyType)}</Badge></TableCell>
-                                                <TableCell className="max-w-[220px] truncate break-all text-content-secondary" title={draft.companyIndustry}>{compactText(draft.companyIndustry)}</TableCell>
+                                                <TableCell className="whitespace-normal break-all font-medium leading-6 text-content-primary" title={draft.companyName}>{compactText(draft.companyName)}<div className="mt-1 text-xs font-normal text-slate-400">{compactText(draft.companyType)} · {normalizeRecruitmentTargetForDisplay(draft)}</div></TableCell>
                                                 <TableCell className="text-content-secondary">
                                                     <ValueTooltip value={draft.jobLocation}>
                                                         <span className="block truncate">{compactText(draft.jobLocation)}</span>
                                                     </ValueTooltip>
                                                 </TableCell>
-                                                <TableCell className="whitespace-nowrap"><Badge variant="outline" className={recruitmentTypeBadgeClass(draft.recruitmentType)}>{compactText(draft.recruitmentType)}</Badge></TableCell>
-                                                <TableCell className="whitespace-nowrap text-content-secondary">{normalizeRecruitmentTargetForDisplay(draft)}</TableCell>
                                                 <TableCell className="max-w-[360px] truncate break-all text-content-secondary" title={draft.position}>{draft.position}</TableCell>
-                                                <TableCell className="whitespace-nowrap"><Badge variant={draft.state == 1 ? "default" : "outline"}>{draft.state == 1 ? '同步过' : '未同步'}</Badge></TableCell>
-                                                <TableCell className="whitespace-nowrap"><Badge variant={draft.toProcess == 1 ? "default" : "secondary"}>{draft.toProcess == 1 ? '已更新' : '待更新'}</Badge></TableCell>
-                                                <TableCell><DraftLinksCell draft={draft} /></TableCell>
+                                                <TableCell className="whitespace-nowrap"><Badge variant={draft.state == 1 ? "default" : "outline"}>{draft.state == 1 ? '已发布' : '未发布'}</Badge><p className="mt-1 text-xs text-slate-400">{draft.toProcess == 1 ? '已处理' : '待处理'}</p></TableCell>
                                                 <TableCell className={STICKY_ACTION_CELL_CLASS}>
                                                     <div className="flex justify-end gap-1">
                                                         {draft.toProcess != 1 && (
@@ -767,9 +722,9 @@ export default function DraftsPage() {
                                                         )}
 
                                                         <Button size="sm" variant="outline" className="h-8 px-2" onClick={() => setEditingDraft(draft)}>
-                                                            编辑
+                                                            审核
                                                         </Button>
-                                                        <Button size="sm" variant="destructive" className="h-8 px-2" onClick={() => handleDelete(draft.id)}>
+                                                        <Button size="sm" variant="ghost" className="h-8 px-2 text-slate-400 hover:bg-red-50 hover:text-red-600" onClick={() => handleDelete(draft.id)}>
                                                             删除
                                                         </Button>
                                                     </div>
@@ -806,13 +761,15 @@ export default function DraftsPage() {
                         setIsAddingNew(false)
                     }}
                 >
-                    <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+                    <DialogContent className="max-w-6xl max-h-[92vh] overflow-y-auto rounded-2xl p-6 sm:p-7">
                         <DialogHeader>
-                            <DialogTitle>{isAddingNew ? "添加新草稿" : "编辑草稿"}</DialogTitle>
+                            <DialogTitle>{isAddingNew ? "添加新草稿" : "审核招聘草稿"}</DialogTitle>
                         </DialogHeader>
-                        <div className="grid grid-cols-2 gap-4 py-4">
+                        <div className="grid items-start gap-6 py-4 lg:grid-cols-[340px_1fr]">
+                            <DraftEvidence draft={drafts.find(item => item.id === editingDraft.id) || editingDraft} />
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 [&_label]:mb-2 [&_label]:block">
                             <div>
-                                <label className="text-sm font-medium">业务主键ID</label>
+                                <label className="text-sm font-medium">草稿编号</label>
                                 <Input value={editingDraft.id} disabled />
                             </div>
                             <div>
@@ -873,7 +830,7 @@ export default function DraftsPage() {
                             </div>
                             <div>
                                 <label className="text-sm font-medium">岗位</label>
-                                <Input value={editingDraft.position} onChange={e => setEditingDraft({ ...editingDraft, position: e.target.value })} />
+                                <Textarea rows={4} value={editingDraft.position} onChange={e => setEditingDraft({ ...editingDraft, position: e.target.value })} />
                             </div>
                             <div>
                                 <label className="text-sm font-medium">招聘时间</label>
@@ -899,10 +856,10 @@ export default function DraftsPage() {
                             </div>
                             <div className="w-full">
                                 <label className="text-sm font-medium">备注</label>
-                                <Input value={editingDraft.remarks} onChange={e => setEditingDraft({ ...editingDraft, remarks: e.target.value })} />
+                                <Textarea rows={3} value={editingDraft.remarks} onChange={e => setEditingDraft({ ...editingDraft, remarks: e.target.value })} />
                             </div>
                         </div>
-                        <div className="flex justify-end space-x-2">
+                        </div><div className="sticky bottom-0 flex justify-end gap-2 border-t border-slate-100 bg-white pt-4">
                             <Button
                                 variant="outline"
                                 onClick={() => {
@@ -912,8 +869,8 @@ export default function DraftsPage() {
                             >
                                 取消
                             </Button>
-                            <Button onClick={() => handleSave(editingDraft)}>保存</Button>
-                            <Button className="bg-orange-500 hover:bg-orange-600 text-white" onClick={async () => {
+                            <Button variant="outline" onClick={() => handleSave(editingDraft)}>保存草稿</Button>
+                            <Button className="bg-blue-600 hover:bg-blue-700 text-white" onClick={async () => {
                                 // 先保存，然后再发布
                                 const saved = await handleSave(editingDraft)
                                 if (saved) {

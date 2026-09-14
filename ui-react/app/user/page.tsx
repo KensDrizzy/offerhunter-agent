@@ -1,4 +1,5 @@
 "use client";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import ProfileSection from '@/app/user/sub/ProfileSection';
 import VipSection from '@/app/user/sub/VipSection';
@@ -18,6 +19,7 @@ import {
 import ChannelSection from "@/app/user/sub/ChannelSection";
 import PreferenceSection from "@/app/user/sub/PreferenceSection";
 import LlmUsageSection from "@/app/user/sub/LlmUsageSection";
+import { Bell, Crown, ReceiptText, Radio, SlidersHorizontal, ChartNoAxesCombined, UserRound } from "lucide-react";
 import { Input } from "@/components/ui/input";
 
 import {
@@ -36,15 +38,16 @@ import {
   refreshPay,
 } from "@/lib/api";
 
+// AI-GENERATED AIDEV-NOTE: 个人导航优先展示求职订阅，账户能力保持独立。
 const MENU = [
-  { key: "vip", label: "我的会员", icon: "💎" },
-  { key: "orders", label: "购买记录", icon: "🛒" },
-  { key: "fav", label: "订阅收藏", icon: "⭐" },
-  { key: "channel", label: "渠道配置", icon: "📱" },
-  { key: "preference", label: "偏好设置", icon: "⚙️" },
-  { key: "llm-usage", label: "模型用量", icon: "💸" },
+  { key: "fav", label: "求职订阅", icon: Bell },
+  { key: "vip", label: "我的会员", icon: Crown },
+  { key: "orders", label: "购买记录", icon: ReceiptText },
+  { key: "channel", label: "渠道配置", icon: Radio },
+  { key: "preference", label: "偏好设置", icon: SlidersHorizontal },
+  { key: "llm-usage", label: "模型用量", icon: ChartNoAxesCombined },
   // { key: "post", label: "内推录入", icon: "🏬" },
-  { key: "profile", label: "基本资料", icon: "📄" },
+  { key: "profile", label: "基本资料", icon: UserRound },
 ];
 
 const newUserInitValue: UserSaveReq = {
@@ -58,7 +61,8 @@ const newUserInitValue: UserSaveReq = {
 export default function UserPage() {
   const { toast } = useToast();
   const [userInfo, setUserInfo] = useState<any>(null);
-  const [activeMenu, setActiveMenu] = useState("vip");
+  const searchParams = useSearchParams();
+  const [activeMenu, setActiveMenu] = useState<string>(searchParams.get("tab") === "vip" ? "vip" : "fav");
   const [form, setForm] = useState<UserSaveReq>(newUserInitValue);
   const [intro, setIntro] = useState<any>({});
   // 推荐职位相关
@@ -348,11 +352,11 @@ export default function UserPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#f5f7fa]">
-      <div className="bg-white shadow-sm">
-        <div className="max-w-6xl mx-auto flex items-center justify-between px-8 py-4">
+    <div className="min-h-screen bg-surface-muted pb-10">
+      <div className="bg-white border-b border-slate-200/80">
+        <div className="max-w-7xl mx-auto flex items-center justify-between px-4 sm:px-8 py-6">
           <div className="flex items-center space-x-4">
-            <Avatar className="w-16 h-16 border-4 border-white shadow">
+            <Avatar className="w-12 h-12 border border-slate-200">
               <AvatarImage
                 src={userInfo?.avatar}
                 alt={userInfo?.displayName || "avatar"}
@@ -363,15 +367,15 @@ export default function UserPage() {
             </Avatar>
             <div>
               <div className="text-xl font-bold">
-                {userInfo?.displayName || `用户${userInfo?.userId}`}
+                {userInfo?.displayName || (userInfo?.userId ? `用户${userInfo.userId}` : "个人中心")}
               </div>
               <div className="flex items-center space-x-2 mt-1">
                 <span
-                  className={`text-base font-semibold ${
-                    userInfo?.role === 2 ? "text-yellow-500" : "text-gray-400"
+                  className={`text-xs font-medium ${
+                    userInfo?.role === 2 ? "text-blue-600" : "text-gray-400"
                   }`}
                 >
-                  {userInfo?.role === 2 ? "VIP会员" : "普通"}
+                  {userInfo?.role === 3 ? "管理员" : userInfo?.role === 2 ? "VIP会员" : "普通用户"}
                 </span>
               </div>
             </div>
@@ -380,21 +384,21 @@ export default function UserPage() {
       </div>
 
       {/* 主体区域 */}
-      <div className="max-w-7xl mx-auto flex mt-8 gap-6">
+      <div className="member-workspace mx-auto flex flex-col md:flex-row mt-6 gap-6 px-4 sm:px-8">
         {/* 左侧菜单 */}
-        <div className="w-64">
-          <Card className="mb-4">
-            <CardContent className="py-4">
-              <div className="font-bold text-gray-600 mb-2">会员中心</div>
-              <ul>
+        <div className="w-full shrink-0 md:w-52">
+          <Card className="mb-4 rounded-2xl shadow-none">
+            <CardContent className="p-3">
+              <div className="px-3 py-2 text-xs font-medium text-slate-400">个人空间</div>
+              <ul className="flex overflow-x-auto md:block">
                 {MENU.map((item) => (
-                  <li key={item.key}>
+                  <li key={item.key} className="shrink-0">
                     <Button
                       variant={activeMenu === item.key ? "secondary" : "ghost"}
                       className="w-full justify-start mb-1"
                       onClick={() => setActiveMenu(item.key)}
                     >
-                      <span className="mr-2">{item.icon}</span>
+                      <item.icon className="mr-2 h-4 w-4" />
                       {item.label}
                     </Button>
                   </li>
@@ -405,9 +409,9 @@ export default function UserPage() {
         </div>
 
         {/* 右侧内容区 */}
-        <div className="flex-1">
-          <Card>
-            <CardContent className="py-8 min-h-[300px]">
+        <div className="min-w-0 flex-1">
+          <Card className="rounded-2xl shadow-none">
+            <CardContent className="p-4 sm:p-6 min-h-[300px]">
               {activeMenu === "profile" ? (
                 <ProfileSection
                   userInfo={userInfo}
@@ -444,8 +448,6 @@ export default function UserPage() {
                     intro={intro}
                     activeMenu={activeMenu}
                     setIntro={setIntro}
-                    recommendedJobs={recommendedJobs}
-                    loadingJobs={loadingJobs}
                 />
               )}
             </CardContent>
@@ -524,14 +526,14 @@ export default function UserPage() {
               </DialogHeader>
               <div className="mt-4 flex flex-col gap-4">
                 <Input
-                  className="focus-visible:ring-orange-500"
+                  className="focus-visible:ring-blue-500"
                   placeholder="请输入优惠券码（选填）"
                   value={couponCode}
                   onChange={(e) => setCouponCode(e.target.value)}
                 />
                 <div className="flex gap-3 mt-4">
                   <Button
-                    variant="promotion"
+                    variant="outline"
                     onClick={() => {
                       setCouponCode("");
                       handleCouponSubmit();
@@ -541,7 +543,7 @@ export default function UserPage() {
                     直接支付
                   </Button>
                   <Button
-                    className="flex-1 bg-gradient-to-r from-amber-500 to-rose-500 text-white hover:from-amber-600 hover:to-rose-600 shadow-md"
+                    className="flex-1"
                     onClick={() => handleCouponSubmit()}
                   >
                     确认使用

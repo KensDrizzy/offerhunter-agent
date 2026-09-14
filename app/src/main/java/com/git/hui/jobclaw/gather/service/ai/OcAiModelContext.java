@@ -12,7 +12,11 @@ import com.git.hui.jobclaw.core.utils.json.StringBaseEnum;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.prompt.Prompt;
+import java.util.function.Function;
 import org.springframework.ai.chat.prompt.ChatOptions;
+import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.util.Pair;
 import org.springframework.stereotype.Component;
@@ -62,6 +66,25 @@ public class OcAiModelContext {
         }
         throw new BizException(StatusEnum.MODEL_MISMATCH_SUPPORT);
     }
+
+    /** AI-GENERATED AIDEV-NOTE: 原始材料已准备好，批量提取不继承交互会话的 MCP 工具。 */
+    public Function<Prompt, ChatResponse> extractionCaller(ModelSelectReq req) {
+        Pair<ChatModel, String> resolved = model(req);
+        ChatClient client = ChatClient.builder(resolved.getFirst()).build();
+        return prompt -> {
+            Integer maxTokens = prompt.getOptions() == null ? null : prompt.getOptions().getMaxTokens();
+            ChatOptions options = ChatOptions.builder().model(resolved.getSecond()).maxTokens(maxTokens).build();
+            // AI-GENERATED AIDEV-NOTE: 每批显式合并选项，避免 Prompt 覆盖关闭思考配置。
+            if (resolved.getSecond().equals("deepseek-flash") || resolved.getSecond().equals("deepseek-v4-pro")) {
+                options = OpenAiChatOptions.builder().model(resolved.getSecond()).maxTokens(maxTokens)
+                        .reasoningEffort(deepseekExtractionReasoningEffort).build();
+            }
+            return client.prompt(new Prompt(prompt.getInstructions(), options)).call().chatResponse();
+        };
+    }
+
+    @Value("${jobclaw.gather.deepseek-reasoning-effort:none}")
+    private String deepseekExtractionReasoningEffort = "none";
 
     public Pair<ChatModel, String> model(ModelSelectReq req) {
         req = withDefaultModel(req);

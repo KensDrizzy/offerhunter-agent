@@ -114,8 +114,10 @@ public class GatherTaskService {
         }
 
         String persistedContent = file != null ? file : taskBo.content();
-        GatherSourceEntity source = gatherSourceService.resolveSource(0, taskBo.model(), persistedContent, GatherRunnerTypes.AGENT);
-        GatherTaskEntity taskEntity = buildTask(0, taskBo.model(), persistedContent, source, GatherRunnerTypes.AGENT);
+        // AI-GENERATED AIDEV-NOTE: 空串兼容 MySQL 非空约束，分类后再选择文本或视觉模型。
+        String model = Objects.requireNonNullElse(taskBo.model(), "");
+        GatherSourceEntity source = gatherSourceService.resolveSource(0, model, persistedContent, GatherRunnerTypes.AGENT);
+        GatherTaskEntity taskEntity = buildTask(0, model, persistedContent, source, GatherRunnerTypes.AGENT);
         gatherTaskRepository.saveAndFlush(taskEntity);
         gatherSourceService.attachTask(source.getId(), taskEntity.getId());
         return taskEntity;

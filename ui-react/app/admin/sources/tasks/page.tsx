@@ -351,15 +351,7 @@ export default function SourceTasksPage() {
         <section className="rounded-lg border border-surface-border bg-white shadow-sm">
           <div className="border-b border-surface-border px-5 py-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-md border border-blue-100 bg-blue-50 text-blue-600">
-                  <Database className="h-5 w-5" />
-                </div>
-                <div>
-                  <h1 className="text-base font-semibold text-content-primary">来源执行记录</h1>
-                  <p className="mt-1 text-sm text-content-tertiary">按采集源维度查看任务执行、草稿产出和重跑记录</p>
-                </div>
-              </div>
+              <h1 className="text-base font-semibold text-content-primary">来源执行记录</h1>
               <div className="flex items-center gap-2">
                 <Button variant="outline" className="h-10 gap-2" onClick={resetFilters}>
                   <X className="h-4 w-4" />
