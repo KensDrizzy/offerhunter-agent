@@ -33,7 +33,8 @@ export interface WsFileUploadResponse {
 }
 
 type MessageHandler = (msg: WsResponseMessage) => void;
-type ConnectionHandler = (connected: boolean) => void;
+export type ConnectionState = "disconnected" | "connecting" | "connected" | "reconnecting" | "auth-error";
+type ConnectionHandler = (state: ConnectionState) => void;
 
 class WebSocketClient {
   private client: Client | null = null;
@@ -46,42 +47,56 @@ class WebSocketClient {
   private userId: string | null = null;
 
   connect(token: string, userId: string) {
-    if (this.client?.connected) {
+    if (this.client?.active && this.userId === userId) {
+      this.connectionHandler?.(this.client.connected ? "connected" : "connecting");
       return;
     }
-
+    this.disconnect();
     this.userId = userId;
-
-    this.client = new Client({
-      brokerURL: `ws://${new URL(BASE_URL).host}/ws`,
+    this.connectionHandler?.("connecting");
+    // AI-GENERATED AIDEV-NOTE: 防止旧连接回调覆盖新会话，HTTPS 页面必须使用 WSS。
+    const url = new URL(BASE_URL);
+    let authenticationFailed = false;
+    const client = new Client({
+      brokerURL: `${url.protocol === "https:" ? "wss:" : "ws:"}//${url.host}/ws`,
       connectHeaders: {
         "X-OC-TOKEN": token,
       },
       heartbeatIncoming: 10000,
       heartbeatOutgoing: 10000,
       reconnectDelay: 5000,
+      connectionTimeout: 10000,
       onConnect: () => {
+        if (this.client !== client) return;
         console.log("[WS] Connected");
-        this.connectionHandler?.(true);
         this.subscribeToTopics();
+        this.connectionHandler?.("connected");
       },
       onDisconnect: () => {
-        console.log("[WS] Disconnected");
-        this.connectionHandler?.(false);
+        if (this.client === client) this.connectionHandler?.("disconnected");
+      },
+      onWebSocketClose: () => {
+        if (this.client === client && !authenticationFailed) this.connectionHandler?.("reconnecting");
       },
       onStompError: (frame) => {
+        if (this.client !== client) return;
         console.error("[WS] STOMP error:", frame.headers["message"]);
-        this.connectionHandler?.(false);
+        authenticationFailed = true;
+        this.connectionHandler?.("auth-error");
+        void client.deactivate();
       },
     });
-
-    this.client.activate();
+    this.client = client;
+    client.activate();
   }
 
   disconnect() {
     this.unsubscribe();
-    this.client?.deactivate();
+    const client = this.client;
     this.client = null;
+    this.userId = null;
+    void client?.deactivate();
+    this.connectionHandler?.("disconnected");
   }
 
   private subscribeToTopics() {
@@ -89,7 +104,7 @@ class WebSocketClient {
 
     // 订阅普通响应
     this.messageSubscription = this.client.subscribe(
-      `/user/${this.userId}/queue/rsp`,
+      "/user/queue/rsp",
       (message: IMessage) => {
         try {
           const msg: WsResponseMessage = JSON.parse(message.body);
@@ -102,7 +117,7 @@ class WebSocketClient {
 
     // 订阅流式响应
     this.streamSubscription = this.client.subscribe(
-      `/user/${this.userId}/queue/rsp/stream`,
+      "/user/queue/rsp/stream",
       (message: IMessage) => {
         try {
           const msg: WsResponseMessage = JSON.parse(message.body);
@@ -115,7 +130,7 @@ class WebSocketClient {
 
     // 订阅流式完成事件
     this.doneSubscription = this.client.subscribe(
-      `/user/${this.userId}/queue/rsp/done`,
+      "/user/queue/rsp/done",
       (message: IMessage) => {
         try {
           const msg: WsResponseMessage = JSON.parse(message.body);
@@ -128,7 +143,7 @@ class WebSocketClient {
 
     // 订阅错误事件
     this.errorSubscription = this.client.subscribe(
-      `/user/${this.userId}/queue/rsp/error`,
+      "/user/queue/rsp/error",
       (message: IMessage) => {
         try {
           const msg: WsResponseMessage = JSON.parse(message.body);
@@ -149,8 +164,7 @@ class WebSocketClient {
 
   sendMessage(msg: WsChatMessage) {
     if (!this.client?.connected) {
-      console.error("[WS] Not connected");
-      return;
+      throw new Error("连接已断开，请等待重新连接后再发送。");
     }
     this.client.publish({
       destination: "/app/chat.send",

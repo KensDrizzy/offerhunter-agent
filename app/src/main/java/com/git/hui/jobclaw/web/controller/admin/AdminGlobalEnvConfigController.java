@@ -306,7 +306,7 @@ public class AdminGlobalEnvConfigController {
             String modelPrefix = prefix + "models[" + i + "].";
             putString(keyValues, modelPrefix + "name", model.getName());
             putString(keyValues, modelPrefix + "type", model.getType());
-            keyValues.put(modelPrefix + "multimodal", isMultimodalType(model.getType()));
+            keyValues.put(modelPrefix + "multimodal", isMultimodalType(model.getType()) || Boolean.TRUE.equals(model.getMultimodal()));
             putString(keyValues, modelPrefix + "billing-type", model.getBillingType());
         }
         return keyValues;
@@ -330,7 +330,11 @@ public class AdminGlobalEnvConfigController {
     private void validateDefaultModel(String modelSelection, ModelConfig.ModelType type, String label) {
         Assert.hasText(modelSelection, label + "不能为空");
         ModelConfig.ModelInfo modelInfo = modelProviders.getGlobalModelInfo(modelSelection);
-        Assert.isTrue(modelInfo.getType() == type, label + "必须选择" + ("TEXT".equals(type.name()) ? "文本" : "视觉") + "模型");
+        // AI-GENERATED AIDEV-NOTE: TEXT 多模态模型也能承担视觉任务，保持与运行时校验一致。
+        boolean compatible = modelInfo.getType() == type
+                || (type == ModelConfig.ModelType.VISION && Boolean.TRUE.equals(modelInfo.getMultimodal()))
+                || (type == ModelConfig.ModelType.TEXT && modelInfo.getType() == ModelConfig.ModelType.VISION);
+        Assert.isTrue(compatible, label + "不支持所需能力");
     }
 
     private String defaultCollector() {

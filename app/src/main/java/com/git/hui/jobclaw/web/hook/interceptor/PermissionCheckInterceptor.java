@@ -82,13 +82,15 @@ public class PermissionCheckInterceptor implements HandlerInterceptor {
         } else if (!checkMcpPermission(request)) {
             log.info("MCPServer 接口权限校验失败!");
             // mcp 相关校验 - 无权访问
-            writeJson(response, ResVo.fail(StatusEnum.FORBID_VIP_INFO));
+            response.setStatus(HttpStatus.UNAUTHORIZED.value());
+            writeJson(response, ResVo.fail(StatusEnum.FORBID_NOTLOGIN));
             return false;
         }
         return true;
     }
 
     private void writeJson(HttpServletResponse response, ResVo<?> body) throws IOException {
+        response.setCharacterEncoding("UTF-8");
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.getWriter().println(JsonUtil.toStr(body));
         response.getWriter().flush();

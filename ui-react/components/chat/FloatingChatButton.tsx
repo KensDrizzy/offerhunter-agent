@@ -6,12 +6,14 @@ import { MessageCircle, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ChatDialog } from "./ChatDialog";
+import { useLoginUser } from "@/hooks/useLoginUser";
 
 interface FloatingChatButtonProps {
   hasUnread?: boolean;
 }
 
 export function FloatingChatButton({ hasUnread }: FloatingChatButtonProps) {
+  const { userInfo } = useLoginUser();
   const [open, setOpen] = useState<boolean>(false);
   useEffect(() => {
     const openAssistant = () => setOpen(true);
@@ -21,7 +23,7 @@ export function FloatingChatButton({ hasUnread }: FloatingChatButtonProps) {
 
   return (
     <>
-      {open && <ChatDialog onClose={() => setOpen(false)} />}
+      {open && <ChatDialog key={userInfo?.userId ?? "anonymous"} onClose={() => setOpen(false)} />}
 
       <div className="fixed bottom-6 right-6 z-50">
         <Button

@@ -72,6 +72,18 @@ public class WsAuthChannelInterceptor implements ChannelInterceptor {
                 throw new IllegalArgumentException("认证令牌无效或已过期");
             }
         }
+        // AI-GENERATED AIDEV-NOTE: 用户只能订阅自身回复队列，禁止绕过 /user 直接访问 broker。
+        if (accessor != null && StompCommand.SUBSCRIBE.equals(accessor.getCommand())) {
+            String destination = accessor.getDestination();
+            if (accessor.getUser() == null || destination == null
+                    || !destination.matches("/user/queue/rsp(?:/(?:stream|done|error))?")) {
+                throw new IllegalArgumentException("无权订阅该消息队列");
+            }
+        }
+        if (accessor != null && StompCommand.SEND.equals(accessor.getCommand())
+                && (accessor.getUser() == null || !"/app/chat.send".equals(accessor.getDestination()))) {
+            throw new IllegalArgumentException("无权向该地址发送消息");
+        }
         return message;
     }
 

@@ -1,9 +1,13 @@
 package com.git.hui.jobclaw.channels.websocket;
 
+import com.git.hui.jobclaw.core.apis.ResVo;
+import com.git.hui.jobclaw.core.apis.context.ReqInfoContext;
+import jakarta.servlet.http.HttpServletResponse;
+import com.git.hui.jobclaw.core.apis.context.UserRoleEnum;
+import com.git.hui.jobclaw.core.apis.permission.Permission;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
-import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -33,27 +37,41 @@ public class WsChannelController {
     }
 
     @PostMapping("/upload")
-    public ResponseEntity<Map<String, Object>> uploadFile(
+    @Permission(role = UserRoleEnum.NORMAL)
+    public ResVo<Map<String, Object>> uploadFile(
             @RequestParam("file") MultipartFile file,
-            @RequestParam(value = "userId", required = false) String userId) {
+            @RequestParam(value = "userId", required = false) String userId,
+            HttpServletResponse response) {
 
-        // 简化认证：使用请求参数中的 userId
-        // 在生产环境中，应该通过 JWT 验证身份
-        if (userId == null || userId.isBlank()) {
-            return ResponseEntity.status(401).body(Map.of("code", 401, "msg", "未提供用户ID"));
+        // AI-GENERATED AIDEV-NOTE: 上传目录只能由登录身份决定，不能信任客户端 userId。
+        var requestInfo = ReqInfoContext.getReqInfo();
+        if (requestInfo == null || requestInfo.getUserId() == null) {
+            response.setStatus(401);
+            return ResVo.fail(401, "请先登录");
+        }
+        String authenticatedUserId = String.valueOf(requestInfo.getUserId());
+        if (userId != null && !authenticatedUserId.equals(userId)) {
+            response.setStatus(403);
+            return ResVo.fail(403, "不能为其他用户上传文件");
+        }
+        userId = authenticatedUserId;
+        if (file.isEmpty()) {
+            response.setStatus(400);
+            return ResVo.fail(400, "不能上传空文件");
         }
 
         String fileId = UUID.randomUUID().toString();
         String originalFilename = file.getOriginalFilename();
         String extension = "";
         if (originalFilename != null && originalFilename.contains(".")) {
-            extension = originalFilename.substring(originalFilename.lastIndexOf("."));
+            String candidate = originalFilename.substring(originalFilename.lastIndexOf("."));
+            if (candidate.matches("\\.[a-zA-Z0-9]{1,10}")) extension = candidate;
         }
         String savedFilename = fileId + extension;
 
         try {
             Path uploadDir = agentWorkspace.getFile().toPath()
-                    .resolve("ws").resolve(userId);
+                    .toAbsolutePath().normalize().resolve("ws").resolve(userId);
             Files.createDirectories(uploadDir);
 
             Path filePath = uploadDir.resolve(savedFilename);
@@ -62,19 +80,17 @@ public class WsChannelController {
             log.info("[WS-Upload] File uploaded: userId={}, fileId={}, size={}",
                     userId, fileId, file.getSize());
 
-            return ResponseEntity.ok(Map.of(
-                    "code", 0,
-                    "msg", "上传成功",
-                    "data", Map.of(
+            // AI-GENERATED AIDEV-NOTE: 直接返回 ResVo，避免全局响应封装导致 data 嵌套。
+            return ResVo.success(Map.of(
                             "fileId", fileId,
                             "fileName", originalFilename != null ? originalFilename : savedFilename,
                             "mimeType", file.getContentType() != null ? file.getContentType() : "application/octet-stream",
                             "size", file.getSize()
-                    )
             ));
         } catch (IOException e) {
             log.error("[WS-Upload] Failed to upload file for user: {}", userId, e);
-            return ResponseEntity.internalServerError().body(Map.of("code", 500, "msg", "文件上传失败"));
+            response.setStatus(500);
+            return ResVo.fail(500, "文件上传失败");
         }
     }
 }

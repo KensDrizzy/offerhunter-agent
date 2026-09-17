@@ -102,7 +102,7 @@ public class WebSocketChannel extends AbsStreamChannel<WsMessage> {
                 if (filePath != null) {
                     medias.add(ChannelReceiveMessage.MediaMsg.builder()
                             .filePath(filePath)
-                            .mimeType("image/jpeg")
+                            .mimeType(imageMimeType(filePath))
                             .build());
                 }
             }
@@ -124,6 +124,15 @@ public class WebSocketChannel extends AbsStreamChannel<WsMessage> {
                 .build();
     }
 
+    // AI-GENERATED AIDEV-NOTE: 保留图片的实际 MIME 类型，PNG 不能硬编码成 JPEG。
+    private String imageMimeType(Path path) {
+        try {
+            String type = Files.probeContentType(path);
+            if (type != null && type.startsWith("image/")) return type;
+        } catch (java.io.IOException ignored) { }
+        return "image/jpeg";
+    }
+
     /**
      * 向用户推送响应消息
      */
@@ -143,7 +152,7 @@ public class WebSocketChannel extends AbsStreamChannel<WsMessage> {
                 ? (String) message.getPassThrough().get("msgId")
                 : null;
         if (StringUtils.isBlank(msgId)) {
-            msgId = "RSP_" + System.currentTimeMillis();
+            msgId = "RSP_" + java.util.UUID.randomUUID();
         }
 
         try {
@@ -176,12 +185,13 @@ public class WebSocketChannel extends AbsStreamChannel<WsMessage> {
         StringBuilder toolResultBuf = new StringBuilder();
 
         stream.doOnNext(cell -> {
-            if (StringUtils.isNotBlank(cell.thinking())) {
+            if (StringUtils.isNotEmpty(cell.thinking())) {
                 thinkingBuf.append(cell.thinking());
                 WsResponseMessage rsp = WsResponseMessage.streamChunk(msgId, cell.thinking(), null, null, null);
                 sessionManager.sendToUser(userId, "/queue/rsp/stream", rsp);
             }
-            if (StringUtils.isNotBlank(cell.content())) {
+            // AI-GENERATED AIDEV-NOTE: 纯换行或空格也是有效流式文本，不能丢弃。
+            if (StringUtils.isNotEmpty(cell.content())) {
                 contentBuf.append(cell.content());
                 WsResponseMessage rsp = WsResponseMessage.streamChunk(msgId, null, cell.content(), null, null);
                 sessionManager.sendToUser(userId, "/queue/rsp/stream", rsp);
@@ -204,29 +214,43 @@ public class WebSocketChannel extends AbsStreamChannel<WsMessage> {
             log.debug("[WebSocket] Stream completed for user: {}, contentLen={}", userId, contentBuf.length());
             WsResponseMessage doneMsg = WsResponseMessage.streamDone(msgId);
             sessionManager.sendToUser(userId, "/queue/rsp/done", doneMsg);
-        }).subscribe();
+        }).subscribe(ignored -> { }, error -> { /* 错误已通过用户队列反馈。 */ });
     }
 
     /**
-     * 保存心跳配置（WebSocket 使用 STOMP 心跳，此方法为 no-op）
+     * 注册主动回复适配器，供首次画像采集和后台通知使用。
      */
     @Override
     public boolean saveHeartBeatConfig(MsgWrapper<WsMessage> wrapper, boolean force) {
-        return false;
+        return force;
     }
 
     /**
-     * 构建心跳回调（WebSocket 不需要主动推送心跳）
+     * 构建主动回复；连接心跳本身仍由 STOMP 管理。
      */
     @Override
+    @SuppressWarnings("unchecked")
     public Function<Object, ChannelResponseMessage> buildHeartBeatCallback(String jobClawUserId) {
-        return null;
+        // AI-GENERATED AIDEV-NOTE: 首次画像采集通过主动推送返回，必须注册用户回复适配器。
+        return response -> {
+            var builder = ChannelResponseMessage.builder()
+                    .jobClawUserId(jobClawUserId)
+                    .toUserId(jobClawUserId)
+                    .type(ChannelResponseMessage.ResponseMessageType.TEXT);
+            if (response instanceof Flux<?> flux) {
+                builder.streamContents((Flux<LlmRspCell>) flux);
+            } else {
+                builder.content(String.valueOf(response));
+            }
+            return builder.build();
+        };
     }
 
     /**
      * 解析文件引用 ID 为实际文件路径
      */
     private Path resolveFileReference(String jobClawUserId, String fileId) {
+        if (fileId == null || !fileId.matches("[a-fA-F0-9-]{36}(?:\\.[a-zA-Z0-9]{1,10})?")) return null;
         try {
             Path basePath = agentWorkspace.getFile().toPath().resolve("ws").resolve(jobClawUserId);
             Path filePath = basePath.resolve(fileId);
@@ -234,8 +258,9 @@ public class WebSocketChannel extends AbsStreamChannel<WsMessage> {
                 return filePath;
             }
             // 尝试带扩展名查找
-            var files = Files.list(basePath).filter(f -> f.getFileName().toString().startsWith(fileId)).findFirst();
-            return files.orElse(null);
+            try (var files = Files.list(basePath)) {
+                return files.filter(f -> f.getFileName().toString().startsWith(fileId + ".")).findFirst().orElse(null);
+            }
         } catch (Exception e) {
             log.warn("[WebSocket] Failed to resolve file reference: {}", fileId, e);
             return null;

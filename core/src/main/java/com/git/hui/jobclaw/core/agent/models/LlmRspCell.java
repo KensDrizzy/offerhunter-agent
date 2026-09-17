@@ -64,7 +64,8 @@ public record LlmRspCell(String thinking, String content, String tool, String to
         }
 
         // 纯思考内容（无文本、无工具）
-        if (StringUtils.isBlank(text) && r != null && toolInfo == null) {
+        // AI-GENERATED AIDEV-NOTE: 换行增量不能因为附带 reasoningContent 就被当作纯思考丢弃。
+        if (StringUtils.isEmpty(text) && r != null && toolInfo == null) {
             return new LlmRspCell((String) r, null, null, null);
         }
 

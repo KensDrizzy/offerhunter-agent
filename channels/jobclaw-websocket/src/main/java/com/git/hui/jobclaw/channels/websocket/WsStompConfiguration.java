@@ -26,9 +26,12 @@ public class WsStompConfiguration implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void configureMessageBroker(MessageBrokerRegistry config) {
-        config.enableSimpleBroker("/topic", "/user");
+        // AI-GENERATED AIDEV-NOTE: /user 由用户路由解析，broker 接收解析后的 /queue。
+        config.enableSimpleBroker("/topic", "/queue");
         config.setApplicationDestinationPrefixes("/app");
         config.setUserDestinationPrefix("/user");
+        // AI-GENERATED AIDEV-NOTE: 保证流式文本和完成事件按发布顺序抵达，避免断句错乱。
+        config.setPreservePublishOrder(true);
     }
 
     @Override

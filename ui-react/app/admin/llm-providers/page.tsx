@@ -72,6 +72,7 @@ type DefaultModelOption = {
     label: string;
     type: string;
     billingType?: string;
+    multimodal?: boolean;
 };
 
 type ModelError = {
@@ -245,7 +246,7 @@ export default function AdminLlmProvidersPage() {
             ...model,
             name: (model.name || "").trim(),
             type: isSupportedModelType(model.type) ? model.type : "TEXT",
-            multimodal: model.type === "VISION",
+            multimodal: model.type === "VISION" || !!model.multimodal,
         })).filter(model => model.name);
 
         models.forEach((model, index) => {
@@ -469,6 +470,7 @@ function buildDefaultModelOptions(providers: Record<string, AdminLlmProviderConf
                 value: `${provider}#${model.name}`,
                 label: `${providerName} / ${model.name}`,
                 type: model.type,
+                multimodal: model.multimodal,
                 billingType: model.billingType,
             }));
     });
@@ -487,8 +489,8 @@ function DefaultModelCard({
     onChange: (defaults: AdminLlmProviderDefaults) => void;
     onSave: () => void;
 }) {
-    const textOptions = options.filter(option => option.type === "TEXT");
-    const visionOptions = options.filter(option => option.type === "VISION");
+    const textOptions = options.filter(option => option.type === "TEXT" || option.type === "VISION");
+    const visionOptions = options.filter(option => option.type === "VISION" || option.multimodal);
 
     return (
         <section className="mb-5 rounded-lg border bg-white px-5 py-4 shadow-sm">
@@ -701,6 +703,12 @@ function ProviderSheet({
                                             placeholder="deepseek-flash"
                                             onChange={event => onUpdateModel(index, "name", event.target.value)}
                                         />
+                                        <label className="flex items-center gap-2 pt-1 text-xs text-slate-600">
+                                            <input type="checkbox" checked={model.type === "VISION" || !!model.multimodal}
+                                                disabled={model.type === "VISION"}
+                                                onChange={event => onUpdateModel(index, "multimodal", event.target.checked)}/>
+                                            支持图片理解
+                                        </label>
                                     </FormField>
                                     <FormField error={errors.models?.[index]?.type} className="space-y-1">
                                         <Select value={isSupportedModelType(model.type) ? model.type : "TEXT"} onValueChange={value => onUpdateModel(index, "type", value)}>

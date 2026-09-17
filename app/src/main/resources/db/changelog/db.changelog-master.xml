@@ -212,4 +212,24 @@
         </preConditions>
         <sqlFile dbms="mysql" endDelimiter=";" encoding="UTF-8" path="db/changelog/update_data_260911_user_preference.sql"/>
     </changeSet>
+    <!-- AI-GENERATED AIDEV-NOTE: MySQL 关闭自动建表，显式维护用户模型偏好。 -->
+    <changeSet id="260917_00000001" author="Codex">
+        <preConditions onFail="MARK_RAN">
+            <not><tableExists tableName="ai_user_preference"/></not>
+        </preConditions>
+        <createTable tableName="ai_user_preference">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="user_id" type="bigint">
+                <constraints unique="true" uniqueConstraintName="uk_ai_user_preference_user"/>
+            </column>
+            <column name="preference" type="longtext"/>
+            <column name="create_time" type="datetime(6)"/>
+            <column name="update_time" type="datetime(6)"/>
+        </createTable>
+    </changeSet>
+    <changeSet id="260917_00000002" author="Codex">
+        <sqlFile dbms="mysql" endDelimiter=";" encoding="UTF-8" path="db/changelog/update_data_260917_multimodal.sql"/>
+    </changeSet>
 </databaseChangeLog>

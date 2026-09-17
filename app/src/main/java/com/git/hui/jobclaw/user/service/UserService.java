@@ -69,7 +69,9 @@ public class UserService implements IUserService {
     }
 
     private McpConfigVo buildMcpConfig(UserEntity user) {
-        McpConfigVo configVo = new McpConfigVo(mcpServerProperties.getProtocol().name(),
+        // AI-GENERATED AIDEV-NOTE: STATELESS 是服务端模式，客户端传输类型使用 http。
+        String transport = mcpServerProperties.getProtocol() == McpServerProperties.ServerProtocol.SSE ? "sse" : "http";
+        McpConfigVo configVo = new McpConfigVo(transport,
                 SpringUtil.getBean(SiteConfig.class).getWebSiteUrl() + buildUrl(),
                 mcpServerProperties.getVersion(),
                 Map.of("Authorization", "Bearer " + user.getWxId())

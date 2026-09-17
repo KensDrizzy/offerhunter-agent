@@ -27,6 +27,9 @@ import org.springframework.util.MimeType;
 import reactor.core.publisher.Flux;
 
 import java.nio.file.Path;
+import java.nio.file.Files;
+import java.io.IOException;
+import java.util.Locale;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -183,16 +186,27 @@ public class BizAgentLlmCaller extends SimpleLlmCaller {
             }
         }
 
-        // Add files as media (if supported by the model)
+        StringBuilder attachmentText = new StringBuilder();
+        // AI-GENERATED AIDEV-NOTE: 文本附件直接注入正文，避免错误调用视觉模型。
         if (message.getFiles() != null) {
             for (var file : message.getFiles()) {
                 try {
+                    Path path = file.getFilePath();
+                    String name = path == null ? "" : path.getFileName().toString().toLowerCase(Locale.ROOT);
+                    if (name.matches(".*\\.(txt|md|csv|json|log)$")) {
+                        if (Files.size(path) > 1024 * 1024) {
+                            throw new IllegalArgumentException("文本附件不能超过 1 MB");
+                        }
+                        attachmentText.append("\n\n<attachment>\n")
+                                .append(Files.readString(path)).append("\n</attachment>");
+                        continue;
+                    }
                     Media media = createFileMedia(file);
                     if (media != null) {
                         mediaList.add(media);
                     }
-                } catch (Exception e) {
-                    log.warn("Failed to load file: {}", file.getFilePath(), e);
+                } catch (IOException e) {
+                    throw new IllegalArgumentException("无法读取文本附件，请重新上传", e);
                 }
             }
         }
@@ -200,7 +214,7 @@ public class BizAgentLlmCaller extends SimpleLlmCaller {
         String textContent = (message.getMessage() != null && !message.getMessage().isBlank())
                 ? message.getMessage()
                 : "Please analyze the attached media.";
-        var msgBuilder = UserMessage.builder().text(textContent);
+        var msgBuilder = UserMessage.builder().text(textContent + attachmentText);
 
         // Add media to prompt if any
         if (!mediaList.isEmpty()) {

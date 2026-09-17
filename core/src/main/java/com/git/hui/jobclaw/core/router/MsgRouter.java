@@ -80,6 +80,16 @@ public class MsgRouter {
     @Async
     @EventListener
     public void onMessageReceived(MessageReceivedEvent event) {
+        // AI-GENERATED AIDEV-NOTE: 异步路由异常也要回复用户，避免前端无限等待。
+        try {
+            handleMessageReceived(event);
+        } catch (Exception e) {
+            log.error("处理用户消息失败: {}", event.getOriginalMessage().getMsgId(), e);
+            sendTextResponse(event.getOriginalMessage(), "抱歉，暂时无法处理这条消息，请稍后重试。");
+        }
+    }
+
+    private void handleMessageReceived(MessageReceivedEvent event) {
         var msg = event.getOriginalMessage();
         String jobClawUserId = msg.getJobClawUserId();
         String fromUserId = msg.getFromUserId();
@@ -88,13 +98,6 @@ public class MsgRouter {
         UserConversationInfo conversationInfo = new UserConversationInfo(jobClawUserId, channel, fromUserId, msg.isGroupTalk());
         String conversationId = conversationInfo.conversationId();
 
-        // Step 1: 根据用户是否存在偏好信息，来决定个是否主动触发用户信息采集Agent，当返回true时，中断当前对话流程，进入信息采集
-        // This handles soul.md → user.md → info.md initialization
-        if (!msg.isGroupTalk() && identityAgent.triggerToCollectIdentity(conversationInfo, userMessage)) {
-            log.info("Message handled by unified initializer for user: {}", jobClawUserId);
-            return; // Don't send to normal agent during initialization
-        }
-
         // Step 2: 系统命令处理 - 使用统一的命令调度器
         if (commandDispatcher.isSystemCommand(userMessage)) {
             if (commandDispatcher.executeCommand(msg, conversationInfo, userMessage, str -> sendTextResponse(msg, str))) {
@@ -102,6 +105,12 @@ public class MsgRouter {
                 return;
             }
             // 如果命令调度器无法处理，继续后续流程
+        }
+
+        // AI-GENERATED AIDEV-NOTE: 帮助及切换命令无需画像，普通对话仍执行身份采集。
+        if (!msg.isGroupTalk() && identityAgent.triggerToCollectIdentity(conversationInfo, userMessage)) {
+            log.info("Message handled by unified initializer for user: {}", jobClawUserId);
+            return;
         }
 
         // step 2.5: 如果使用的是 /command + 文案，则表示主动切换使用某个BizAgent

@@ -23,6 +23,7 @@ import org.springframework.ai.support.ToolCallbacks;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.stereotype.Component;
+import org.springframework.beans.BeanUtils;
 import reactor.core.publisher.Flux;
 
 import java.util.HashMap;
@@ -117,7 +118,7 @@ public class PreferenceSettingBizAgent extends AbsBizAgent {
         UserConversationInfo user = llmCaller.getUser(toolContext);
         String jobClawUserId = user.jobClawUserId();
 
-        AiUserPreferenceProperties.UserPreferenceEntry entry = aiUserPreferenceProperties.getUserPreference(jobClawUserId);
+        AiUserPreferenceProperties.UserPreferenceEntry entry = preferenceForUser(jobClawUserId);
         var modelPreference = entry.getModels();
         switch (type) {
             case TEXT:
@@ -158,7 +159,7 @@ public class PreferenceSettingBizAgent extends AbsBizAgent {
             ToolContext toolContext) {
         UserConversationInfo user = llmCaller.getUser(toolContext);
         String jobClawUserId = user.jobClawUserId();
-        AiUserPreferenceProperties.UserPreferenceEntry entry = aiUserPreferenceProperties.getUserPreference(jobClawUserId);
+        AiUserPreferenceProperties.UserPreferenceEntry entry = preferenceForUser(jobClawUserId);
         var tag = entry.getProviders().get(provider);
         if (tag == null) {
             return "您现在还没有维护这个供应商" + provider + "的配置信息哦，请到 我的 -> 个人信息 -> 偏好设置中进行维护!";
@@ -173,8 +174,32 @@ public class PreferenceSettingBizAgent extends AbsBizAgent {
     public AiUserPreferenceProperties.UserPreferenceEntry showMyPreference(ToolContext toolContext) {
         UserConversationInfo user = llmCaller.getUser(toolContext);
         String jobClawUserId = user.jobClawUserId();
-        AiUserPreferenceProperties.UserPreferenceEntry entry = aiUserPreferenceProperties.getUserPreference(jobClawUserId);
+        AiUserPreferenceProperties.UserPreferenceEntry entry = preferenceForUser(jobClawUserId);
         return securityReturn(entry);
+    }
+
+    // AI-GENERATED AIDEV-NOTE: 新用户继承模型名称；不复制全局密钥，不修改共享默认项。
+    private AiUserPreferenceProperties.UserPreferenceEntry preferenceForUser(String userId) {
+        var source = aiUserPreferenceProperties.getUserPreference(userId);
+        var entry = new AiUserPreferenceProperties.UserPreferenceEntry();
+        if (source != null) BeanUtils.copyProperties(source, entry);
+        entry.setUserId(userId);
+        var models = new AiUserPreferenceProperties.UserModelPreference();
+        var defaults = aiUserPreferenceProperties.getUserPreference(ModelProviders.DEFAULT_PREFERENCE);
+        if (defaults != null && defaults.getModels() != null) BeanUtils.copyProperties(defaults.getModels(), models);
+        if (source != null && source.getModels() != null) {
+            var original = source.getModels();
+            if (original.getText() != null) models.setText(original.getText());
+            if (original.getVision() != null) models.setVision(original.getVision());
+            if (original.getImage() != null) models.setImage(original.getImage());
+            if (original.getVideo() != null) models.setVideo(original.getVideo());
+            if (original.getEmbedding() != null) models.setEmbedding(original.getEmbedding());
+            if (original.getAsr() != null) models.setAsr(original.getAsr());
+            if (original.getTts() != null) models.setTts(original.getTts());
+        }
+        entry.setModels(models);
+        entry.setProviders(source == null || source.getProviders() == null ? new HashMap<>() : new HashMap<>(source.getProviders()));
+        return entry;
     }
 
     private AiUserPreferenceProperties.UserPreferenceEntry securityReturn(AiUserPreferenceProperties.UserPreferenceEntry entry) {

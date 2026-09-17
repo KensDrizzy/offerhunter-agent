@@ -145,7 +145,8 @@ public class UserPreferenceBasedLlmCaller extends BizAgentLlmCaller {
      * Build prompt with system identity documents for multi-modal message.
      */
     public Prompt buildSoulPrompt(String jobClawUserId, ChannelReceiveMessage message) {
-        return buildSoulPrompt(jobClawUserId, null, message);
+        // AI-GENERATED AIDEV-NOTE: 用户画像与业务职责同时注入，不能丢失 Agent 的工具使用规则。
+        return buildSoulPrompt(jobClawUserId, this.systemPrompt, message);
     }
 
     public Prompt buildSoulPrompt(String jobClawUserId, String defaultSystemPrompt, ChannelReceiveMessage message) {
@@ -191,7 +192,6 @@ public class UserPreferenceBasedLlmCaller extends BizAgentLlmCaller {
 
             chatClientBuilder.defaultAdvisors(new SimpleLoggerAdvisor())
                     .defaultSystem(defaultSystem)
-                    .defaultToolCallbacks(SkillsTool.builder().addSkillsDirectory(skillsDir(workspace).toString()).build())
                     .defaultTools(
                             CheckListTool.builder().build(),
                             TaskTool.builder().taskManager(taskManager).build(),
@@ -207,6 +207,13 @@ public class UserPreferenceBasedLlmCaller extends BizAgentLlmCaller {
                             MessageChatMemoryAdvisor.builder(chatMemory).build()
                     );
 
+            // AI-GENERATED AIDEV-NOTE: Skills 可选；空目录不能阻止普通问答和岗位工具初始化。
+            Path skillsDirectory = skillsDir(workspace);
+            try (var files = Files.walk(skillsDirectory)) {
+                if (files.anyMatch(path -> Files.isRegularFile(path) && path.getFileName().toString().equals("SKILL.md"))) {
+                    chatClientBuilder.defaultToolCallbacks(SkillsTool.builder().addSkillsDirectory(skillsDirectory.toString()).build());
+                }
+            }
 
             if (autoDiscoveredTools != null && !autoDiscoveredTools.isEmpty()) {
                 autoDiscoveredTools.forEach(autoDiscoveredTool -> chatClientBuilder.defaultTools(autoDiscoveredTool.tool()));
