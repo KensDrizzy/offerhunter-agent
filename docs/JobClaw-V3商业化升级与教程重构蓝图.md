@@ -14,16 +14,16 @@
 
 求职派聚焦四个独占主场：一是常驻在线的多渠道 IM 网关与多租户会话隔离（微信 ClawBot、钉钉、飞书、WebSocket 统一事件驱动路由与按用户隔离的三层动态画像）；二是受控的招聘情报采集、结构化清洗、置信度分流人工审批与入库流水线；三是覆盖“搜岗、人岗差距诊断、定制化模拟面试、增量订阅推送、个人投递看板”的求职周期闭环；四是微信支付 V3 会员体系与大模型算力配额账本打通的商业 SaaS 计费与可观测底座。
 
-### 1.2 本地开发（`dev`）与测试生产（`test` / `prod`）双模契约
+### 1.2 本地轻量开发（`dev`）与测试生产（`test` / `prod`）演进契约
 
-工程演进严守“本地零外部中间件一键启动、生产按需挂载企业级基础设施”的双模原则，数据库模式仍由 Maven Profile 决定：
+工程演进遵循“关系型数据层全环境同构 MySQL 8 + Liquibase、检索与限流缓存层本地零额外中间件启动、生产按需挂载外部扩展”的架构原则：
 
-| 能力维度 | 本地开发模式（默认 `-Pdev`） | 测试与生产模式（`-Ptest` / `-Pprod`） | 切换机制与兜底规范 |
+| 能力维度 | 本地开发模式（默认 `dev`） | 测试与生产模式（`-Ptest` / `-Pprod`） | 切换机制与兜底规范 |
 |---|---|---|---|
-| 关系型数据库与表维护 | H2 文件库（`workspace/datas/`），Hibernate `ddl-auto=update` 自动演进 | MySQL 8.x，Liquibase（`db.changelog-master.xml`）跨方言变更集管理 | 新增实体与 Liquibase XML 保持字段、长度、索引严密对齐 |
+| 关系型数据库与表维护 | MySQL 8.x（`createDatabaseIfNotExist=true` 自动建库），关闭 `ddl-auto`（`none`），由 Liquibase 自动建表并写入种子数据 | 同源 MySQL 8.x + Liquibase（`db.changelog-master.xml`）幂等变更集管理 | 全环境同构消除开发与生产方言差异，新增实体与 Liquibase XML 保持字段、长度、索引一致 |
 | 职位混合检索引擎 | 本地持久化 Apache Lucene `9.12.3`（存储于 `${agent.workspace}/lucene/jobs`，内置 BM25 与 `KnnFloatVectorField` HNSW 向量索引） | 同源 Lucene `9.12.3` 持久化索引 + 百炼 `gte-rerank` 等远程精排接口 | 未配置 Embedding API Key 时自动退化为结构化硬过滤 + Lucene BM25 词项检索 |
 | 限流、Webhook 去重与配额热缓存 | 基于 Guava `33.4.8-jre`（`LocalCacheManager` / `RateLimiter`）与分段锁的进程内实现 | 可选外部 Redis SPI 扩展实现（Lua 滑动窗口限流、Webhook `msgId` 幂等、配额热缓存） | 默认仅依赖本地缓存类库保证离线编译通过，通过 `@ConditionalOnProperty(prefix = "jobclaw.infra.redis", name = "enabled", havingValue = "true")` 按需挂载外部扩展 |
-| 会话记忆与状态快照持久化 | 会话 YAML 与三层画像文件（加分段锁与原子写移动），状态图快照落 H2 表 | 会话存储支持切换数据库实现，状态图快照与人工审批单落 MySQL 表 | 通过 `ConversationStateStore` SPI 隔离存储介质 |
+| 会话记忆与状态快照持久化 | 会话 YAML 与三层画像文件（加分段锁与原子写移动），状态图快照与人工审批单落 MySQL 表 | 会话存储支持切换数据库实现，状态图快照与人工审批单落 MySQL 表 | 通过 `ConversationStateStore` SPI 隔离存储介质 |
 | 模块化边界治理 | Spring Modulith `2.0.3` `@ApplicationModule` 编译期包可见性与架构单测校验 | 同左，配合 Micrometer `ObservationRegistry` 输出 `gen_ai.*` 追踪指标 | 在 `app` 测试集通过 `ApplicationModules.of(JobClawApplication.class).verify()` 守护依赖方向 |
 
 ```mermaid
@@ -72,9 +72,9 @@ flowchart TB
 
 ---
 
-## 二、数据库与 Liquibase 精确表结构契约（兼容 H2 与 MySQL）
+## 二、数据库与 Liquibase 精确表结构契约（全环境统一 MySQL 8）
 
-为确保 H2 本地模式与 MySQL 生产模式行为一致，`app/src/main/resources/db/changelog/db.changelog-master.xml` 新增变更集统一使用 Liquibase 原生跨数据库标签（`<addColumn>`、`<createTable>`、`<createIndex>`），配齐 `<preConditions onFail="MARK_RAN">`，不使用绑定单一数据库方言的专属语法。大文本字段在 Liquibase XML 中统一声明为 `clob`（MySQL 映射为 `LONGTEXT`，H2 映射为 `CLOB`），时间字段统一声明为 `datetime`。
+为保障 `dev`、`test`、`prod` 全环境库表行为严格一致，`app/src/main/resources/db/changelog/db.changelog-master.xml` 新增变更集统一使用 Liquibase 原生声明式标签（`<addColumn>`、`<createTable>`、`<createIndex>`），配齐 `<preConditions onFail="MARK_RAN">` 实现存量库幂等重放。大文本字段在 Liquibase XML 中统一声明为 `clob`（在 MySQL 8 下映射为 `LONGTEXT`），时间字段统一声明为 `datetime`。
 
 ### 2.1 `oc_info` 职位正式表结构化字段扩展（ChangeSet `261113_00000001`）
 
@@ -365,7 +365,7 @@ public interface QuotaManager {
 ### 4.2 重构后新专栏八大模块总目录结构
 
 - **`01、开篇`（2 篇）**：项目商业全景定位、校招与社招分层简历包装方法论
-- **`02、工程与双模部署篇`（3 篇）**：H2 零依赖快速启动、MySQL+Liquibase+Redis 双模演进、生产容器化部署
+- **`02、工程与多环境部署篇`（3 篇）**：前置环境与工程结构、MySQL 8 + Liquibase 本地一键启动与联调、生产容器化部署
 - **`03、多租户架构与数据模型篇`（4 篇）**：OpenClaw 式多模块运行时架构、Spring Modulith 边界治理、核心业务与计费表设计
 - **`04、Spring AI 2.0 生产底座精讲篇`（4 篇，由原 16 篇高密度整合）**：模型抽象与提示词工程、结构化提取与二分防截断、Advisor 响应式拦截与工具机制、安全鉴权版 MCP 双向通信
 - **`05、多渠道网关与运行时内核篇`（11 篇，升级自原 `07、V2重构`）**：四端 IM 通道适配、事件总线与 Webhook 幂等、三级模型调用与分级路由、自研同步/流式 `ReActAdvisor`、上下文预算工程与 Prefix Cache 优化、Lucene 动态工具发现与多租户权限沙箱、混合意图路由与会话锁定、三层动态用户画像、JobRunr 多租户周期任务调度、CLI 命令体系
@@ -382,8 +382,8 @@ public interface QuotaManager {
 | 1 | `docs/01、开篇/01-✅求职派是什么.md` | 【保留重写】 | `docs/01、开篇/01-✅求职派是什么：商业级多租户求职智能体全景解析.md` | 修正“SpringBoot3 信息提取器”旧表述，按 Java 21 + Spring Boot 4 + 六大模块 + 商业计费与求职全周期闭环重写 |
 | 2 | `docs/01、开篇/02-如何将求职派写到简历上？.md` | 【保留重写】 | `docs/01、开篇/02-✅校招与社招如何把求职派写进简历：职责拆解与量化指标指南.md` | 删除“RocketMQ”“CVS”“传启动参数”等失真草稿，给齐校招版、社招后端版、AI 应用版三套真实简历模板与追问清单 |
 | 3 | `docs/02、工程篇/01-✅求职派前置环境搭建.md` | 【保留重写】 | `docs/02、工程篇/01-✅求职派前置环境与双模工程结构说明.md` | 对齐 JDK 21、Maven Wrapper、Node/pnpm 与六大模块依赖顺序 |
-| 4 | `docs/02、工程篇/02-✅求职派本地开发说明手册.md` | 【合并精简】 | 并入 `docs/02、工程篇/02-✅本地H2零依赖启动与MySQL-Liquibase开发联调手册.md` | 与原 `03` 合并，讲清 `-Pdev`（H2）与 `-Ptest`（MySQL+Liquibase）及后台供应商模型配置 |
-| 5 | `docs/02、工程篇/03-✅求职派大模型-DeepSeek接入.md` | 【合并精简】 | 并入 `docs/02、工程篇/02-✅本地H2零依赖启动与MySQL-Liquibase开发联调手册.md` | 原文仅 543 字，并入本地联调手册中的后台“LLM供应商”配置章节 |
+| 4 | `docs/02、工程篇/02-✅求职派本地开发说明手册.md` | 【合并精简】 | 并入 `docs/02、工程篇/02-✅基于MySQL-8与Liquibase的本地一键启动及多环境联调手册.md` | 与原 `03` 合并，讲清全环境统一 MySQL 8 + Liquibase 一键启动、`dev/test/prod` 资源隔离及后台供应商模型配置 |
+| 5 | `docs/02、工程篇/03-✅求职派大模型-DeepSeek接入.md` | 【合并精简】 | 并入 `docs/02、工程篇/02-✅基于MySQL-8与Liquibase的本地一键启动及多环境联调手册.md` | 原文仅 543 字，并入本地联调手册中的后台“LLM供应商”配置章节 |
 | 6 | `docs/02、工程篇/06-✅求职派ECS生产部署手册.md` | 【保留重写】 | `docs/02、工程篇/03-✅求职派生产环境部署手册（MySQL+可选Redis+Playwright容器化）.md` | 补齐 `-Pprod`、Liquibase 自动迁移、Playwright 浏览器依赖与可选 Redis 高可用配置 |
 | 7 | `docs/03、架构篇/00-✅求职派OpenClaw式多Agent架构总览.md` | 【保留重写】 | `docs/03、架构篇/01-✅求职派OpenClaw式多租户运行时架构总览.md` | 补充 V3 新增的配额账本、混合检索、双层护栏、状态图 Checkpointer 全景交互 |
 | 8 | `docs/03、架构篇/01-✅求职派业务架构设计-逐步拆解.md` | 【保留重写】 | `docs/03、架构篇/02-✅求职派SaaS商业闭环与核心求职业务架构设计.md` | 从单一岗位采集升级为“采集审批 + 检索诊断 + 模拟面试 + 订阅看板 + 会员计费”五位一体业务架构 |

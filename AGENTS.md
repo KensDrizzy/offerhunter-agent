@@ -13,7 +13,7 @@ JobClaw（求职派）是一个面向求职场景的 OpenClaw 风格多 Agent �
 - `plugins/`：提供 Playwright 浏览器、职位库检索、计划笔记等工具能力。
 - `app/`：组装运行时，并保留 Web 管理后台、职位数据、草稿、用户、支付、MCP 服务端等应用域。
 
-技术栈：Java 21、Spring Boot 4.0.5、Spring AI 2.0.0-M4、Spring Modulith、LangGraph4J、JPA/Hibernate、H2/MySQL、React 19、Next.js 15、TailwindCSS、shadcn/ui。
+技术栈：Java 21、Spring Boot 4.0.5、Spring AI 2.0.0-M4、Spring Modulith、LangGraph4J、JPA/Hibernate、MySQL 8、Liquibase、React 19、Next.js 15、TailwindCSS、shadcn/ui。
 
 ## 协作原则
 
@@ -35,13 +35,13 @@ JobClaw（求职派）是一个面向求职场景的 OpenClaw 风格多 Agent �
 ./mvnw test -Dtest=ExcelLoadTest
 ```
 
-H2 本地开发（默认 `dev` profile）：
+本地开发启动（默认 `dev` profile，使用 MySQL 8 + Liquibase）：
 
 ```bash
 ./mvnw spring-boot:run -pl app
 ```
 
-MySQL 本地开发（`test` profile）：
+测试与预发联调启动（显式指定 `test` profile，同样使用 MySQL 8 + Liquibase）：
 
 ```bash
 ./mvnw -Ptest -pl app spring-boot:run
@@ -50,8 +50,8 @@ MySQL 本地开发（`test` profile）：
 如果 `-pl app` 启动时报本地模块 `0.0.1-SNAPSHOT` 找不到，例如 `jobclaw-websocket` 解析失败，先安装本仓库所有本地模块：
 
 ```bash
-./mvnw -U -Ptest -DskipTests install
-./mvnw -Ptest -pl app spring-boot:run
+./mvnw -U -DskipTests install
+./mvnw spring-boot:run -pl app
 ```
 
 前端命令在 `ui-react/` 下执行：
@@ -67,25 +67,24 @@ pnpm run deploy
 
 ## 配置与启动排障
 
-- 本地启动分 H2 和 MySQL 两条路径，数据库模式由 Maven profile 决定，不是只改 `.env`。
-- H2 默认路径使用 `dev` profile，资源来自 `app/src/main/resources-env/dev`，表结构由 Hibernate `ddl-auto=update` 维护。
-- MySQL 路径必须显式加 `-Ptest`，资源来自 `app/src/main/resources-env/test`，表结构由 Liquibase 维护。
-- `.env` 只提供数据库名、账号、密码、端口、workspace、开关等变量；不能单独决定 H2/MySQL 模式。
+- 本地开发（默认 `dev` profile）、测试（`test`）与生产（`prod`）全环境同构使用 **MySQL 8 + Liquibase**，统一关闭 Hibernate 自动改表（`ddl-auto=none`）。
+- 在 `.env` 中配置好本地 MySQL 账号密码（`DATABASE_USERNAME`、`DATABASE_PASSWORD`、`JOBCLAW_DATABASE_NAME`）后，执行 `./mvnw spring-boot:run -pl app` 会通过 `createDatabaseIfNotExist=true` 自动创建数据库，并由 Liquibase 自动建表与初始化种子数据，无需附加 `-Ptest` 切换数据库。
+- Maven profile（`dev` / `test` / `prod`）负责选择 `app/src/main/resources-env/{dev,test,prod}` 环境资源目录；检索与缓存限流层保持本地零额外中间件体验（本地持久化 Apache Lucene 9.12.3 混合索引免装搜索引擎集群 + 进程内 Guava 滑动窗口缓存限流，生产环境可按需开启外部 Redis 扩展）。
 - LLM Provider API Key 和 Base URL 主要在后台“LLM供应商”页面配置；不要默认要求用户把所有模型 Key 都写进 `.env`。
 - 外部 IM、支付、AI Key 等属于能力开关，不是最小本地启动前置条件。
 - 启动验证优先看 `http://localhost:8087/actuator/health`，再看首页 `http://localhost:8087`。
-- MySQL 模式下如果只出现 JobRunr 表或业务表没建出来，优先检查 Liquibase 启动依赖、`DATABASE_LIQUIBASE_ENABLED`、`db/changelog/db.changelog-master.xml` 和 profile 资源复制，不要先归因到 `.env` 密码。
+- 如果连上本地 MySQL 后只出现 JobRunr 表而业务表没建出来，优先检查 `DATABASE_LIQUIBASE_ENABLED`、`db/changelog/db.changelog-master.xml` 和 profile 资源复制；如果报连接鉴权失败，检查 `.env` 中的 `DATABASE_USERNAME` 是否从模板占位值改成了本地真实账号（如 `root`）。
 
-首次启动参考 `docs/getting-started.md`。H2 场景要避免污染种子数据，通常复制一份数据库：
+首次启动参考 `docs/getting-started.md`，先从示例生成本地环境变量文件并填写 MySQL 连接信息：
 
 ```bash
-cp workspace/datas/jobclaw.mv.db workspace/datas/jobclaw-my.mv.db
-# 然后在 .env 中设置 JOBCLAW_DATABASE_NAME=jobclaw-my
+cp .env.example .env
+# 在 .env 中设置 JOBCLAW_DATABASE_NAME=jobclaw、DATABASE_USERNAME=root 及本地密码
 ```
 
 运行时目录：
 
-- `workspace/datas/`：H2 数据库文件。
+- `workspace/lucene/jobs/`：本地持久化 Apache Lucene 职位混合检索索引。
 - `workspace/users/{userId}/`：用户画像文档，例如 `soul.md`、`identity.md`、`info.md`。
 - `workspace/conversations/{userId}/`：会话历史 YAML。
 
@@ -220,7 +219,7 @@ IM Message
 ## 简历和项目包装
 
 - 写 JobClaw 到简历时，优先说明“用了什么技术栈、解决了什么问题、实现了什么业务、有哪些量化数据”。
-- 可保留对外可识别技术栈：Java 21、Spring Boot 4、Spring AI、LangGraph4J、Reactor、YAML、H2/MySQL、WebSocket、Liquibase。
+- 可保留对外可识别技术栈：Java 21、Spring Boot 4、Spring AI、LangGraph4J、Reactor、YAML、MySQL 8、WebSocket、Liquibase。
 - 最终简历文案避免暴露内部自定义类名；内部类名可以作为核验依据，但不要直接塞进面向招聘者的表达。
 - “智能上下文管理”“三级 LLM 调用链”“长对话摘要压缩”“身份文档注入”是 JobClaw 的有效亮点，包装时不要淹没在普通功能清单里。
 

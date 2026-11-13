@@ -14,7 +14,7 @@
 
 那就自己建一张数据库表，用常规 JSON 工具把状态字典序列化成字符串存进大文本列不就行了？我们在第一版原型里试过这条路，结果刚跑恢复流程就迎面撞上了类型转换异常！原因藏在状态图共享状态的取值方式里：求职派状态对象里的输入任务、抓取结果和清洗记录，在节点流转时都是强类型的业务对象；一旦用无类型信息的普通 JSON 读写器把 `Map<String, Object>` 落盘再读回来，所有嵌套的业务实体都会退化成通用的键值对映射结构，下游发布节点一调用强转取值方法当场崩溃。
 
-看清了这个底层机理，我们在 V3 版本定制了基于关系型数据库的持久化检查点表 `langgraph_checkpoint`（大文本列采用 `@Lob` 注解同时兼容本地 H2 与线上 MySQL），并在状态类中显式注册了带类型元数据的对象流状态序列化器：
+看清了这个底层机理，我们在 V3 版本定制了基于 MySQL 8 的持久化检查点表 `langgraph_checkpoint`（大文本列统一使用标准 `@Lob` 注解映射为 `LONGTEXT`），并在状态类中显式注册了带类型元数据的对象流状态序列化器：
 
 ```java
 // app/.../agents/OcAgentState.java
@@ -46,12 +46,12 @@ private Map<String, Object> decodeState(String base64) throws IOException, Class
 flowchart LR
     ST["运行态强类型共享状态"] --> SER["对象流序列化器 (保留各业务实体类型头)"]
     SER --> B64["Base64 编码为纯文本字符串"]
-    B64 --> DB["写入 langgraph_checkpoint 表 (@Lob 兼容 H2/MySQL)"]
+    B64 --> DB["写入 MySQL 8 langgraph_checkpoint 表 (@Lob 持久化)"]
     DB --> DEC["跨进程/重启后按 thread_id + 最大 seq_no 读取"]
     DEC --> OUT["无损还原强类型状态实例 (零类型转换异常)"]
 ```
 
-【截图：状态图类型安全序列化与数据库检查点存储结构图；风格：three-layer；截图目标：对比普通无类型JSON反序列化退化报错与注册类型序列化器配合Base64无损还原的差异；关键词：类型元数据保留、Base64二进制编码、双数据库Lob兼容】
+【截图：状态图类型安全序列化与数据库检查点存储结构图；风格：three-layer；截图目标：对比普通无类型JSON反序列化退化报错与注册类型序列化器配合Base64无损还原的差异；关键词：类型元数据保留、Base64二进制编码、MySQL8检查点持久化】
 
 **持久化检查点最忌讳只存字段值却丢了Java类型头，把状态序列化器地基打牢，长周期工作流才经得起进程重启的考验。**
 
@@ -192,11 +192,11 @@ flowchart LR
 
 **项目简介**：基于 Java 21、Spring Boot 4、Spring AI 与 LangGraph4J 构建的多渠道求职辅助平台，覆盖多端 IM 接入、职位混合检索、人岗四维差距诊断、VIP 状态化模拟面试及状态图驱动的职位采集治理。
 
-**核心技术栈**：Java 21、Spring Boot 4、Spring AI、LangGraph4J、Apache Lucene 9、JPA/Hibernate、MySQL、Liquibase。
+**核心技术栈**：Java 21、Spring Boot 4、Spring AI、LangGraph4J、Apache Lucene 9、JPA/Hibernate、MySQL 8、Liquibase。
 
 **核心职责与量化成果**：
 
-- 基于 LangGraph4J 构建五节点职位采集清洗状态图，定制注册完整业务实体类型的对象流序列化器与 Base64 编码数据库检查点存储器（`@Lob` 兼容 H2/MySQL），解决内存快照重启丢失及普通 JSON 反序列化类型退化异常。
+- 基于 LangGraph4J 构建五节点职位采集清洗状态图，定制注册完整业务实体类型的对象流序列化器与 Base64 编码 MySQL 8 持久化检查点存储器（标准 `@Lob` 大文本映射），解决内存快照重启丢失及普通 JSON 反序列化类型退化异常。
 - 设计草稿清洗百分制置信度量化评估模型，集成字典自动纠偏与薪资、学历、技术标签结构化提取，实施“缺失有效投递链接强制 75 分封顶”硬规则，按 80 分阈值实现自动上架与人工复核精准分流。
 - 落地编译期前置断点（`interruptBefore`）非阻塞人工审批（HITL）机制，低置信度批次落盘快照后立即释放工作线程，同步生成待审工单并通过事件总线驱动飞书交互卡片与管理后台实时告警。
 - 实现草稿在线修订与状态图断点恢复流程，支持管理员补齐缺失网申链接后通过 `updateState` 覆写核准状态并传入 `resume` 恢复信号从断点精准唤醒入库，省去重复抓取与大模型重抽算力开销。

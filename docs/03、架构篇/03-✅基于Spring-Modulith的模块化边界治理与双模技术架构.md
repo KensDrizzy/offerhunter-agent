@@ -1,7 +1,7 @@
 ---
 title: ✅基于Spring-Modulith的模块化边界治理与双模技术架构
 shortTitle: Modulith治理与双模技术架构
-description: 深度拆解求职派V3真实技术栈选型、22模块SPI依赖倒置、Spring Modulith无环边界单测守护，以及本地H2零依赖与生产MySQL+Liquibase+可选Redis双模演进架构。
+description: 深度拆解求职派V3真实技术栈选型、22模块SPI依赖倒置、Spring Modulith无环边界单测守护，以及全环境MySQL8+Liquibase同构数据层与本地轻量缓存、生产可选Redis双模演进架构。
 keywords:
   - Spring Modulith
   - Spring Boot 4
@@ -22,7 +22,7 @@ date: 2026-11-13
 
 软件工程里有一条残酷的熵增定律：不管立项第一天架构图画得多漂亮，只要团队里没人拿编译期规则和自动化单测把模块边界锁死，不出三个月，用户模块就会偷偷注入采集仓库，统计服务就会顺手改掉职位实体，整套代码最终退化成谁也不敢乱动的泥球。开源实战项目还常年卡在另一个两难困境里：如果一上来就强依赖外部数据库、缓存集群和搜索集群，初学者拉下代码配三天环境都跑不起来；可如果全靠内存玩具凑合，上了生产环境又根本扛不住真实并发。
 
-在重构求职派 V3 的过程中，我顺手清理了早期历史文档里残留的“JDK 17、Spring Boot 3”甚至把表格解析库拼写成“FactExcel”的过时描述，围绕最新主干源码确立了“外层 Maven 多模块物理隔离 + 内层 Spring Modulith 架构守护 + 本地 H2 与生产 MySQL 双模切换”的技术架构体系。今天这一篇，我们就掀开引擎盖，看看这套既能让新手五分钟零依赖跑通、又能按企业级规矩平滑切入生产的双模模块化架构是怎么搭起来的。系好安全带，我们粗粗发～
+在重构求职派 V3 的过程中，我顺手清理了早期历史文档里残留的“JDK 17、Spring Boot 3”甚至把表格解析库拼写成“FactExcel”的过时描述，围绕最新主干源码确立了“外层 Maven 多模块物理隔离 + 内层 Spring Modulith 架构守护 + 全环境 MySQL 8 同构与检索缓存双模扩展”的技术架构体系。今天这一篇，我们就掀开引擎盖，看看这套兼顾本地免外部搜索缓存集群快速启动与企业级严谨持久化的模块化架构是怎么搭起来的。系好安全带，我们粗粗发～
 
 ## 01、真实技术栈校准：Java-21与Spring-Boot-4生产底座选型
 
@@ -50,9 +50,9 @@ flowchart TB
         JR["JobRunr 8.5.1 + Playwright 1.52.0 + FastExcel 1.2.0"]
     end
 
-    subgraph Data["双模持久化与缓存层"]
-        DEV_DB["开发态：嵌入式 H2 + Guava 33.4.8 + 分段锁 YAML"]
-        PROD_DB["生产态：MySQL 8 + Liquibase + 可选外部 Redis"]
+    subgraph Data["同构数据库与双模检索缓存层"]
+        DEV_DB["全环境数据底座：MySQL 8 + Liquibase 幂等变更集"]
+        PROD_DB["双模弹性扩展：本地 Lucene/Guava/分段锁 YAML -> 生产可选 Redis"]
     end
 
     UI --> Runtime --> Data
@@ -147,11 +147,11 @@ flowchart TD
 
 **写在文档里的架构规范只能防君子，写进自动化单测里的字节码边界校验才能稳稳守住工程底线。**
 
-## 04、本地零依赖与生产高可用双模基础设施演进
+## 04、全环境MySQL同构与检索缓存双模基础设施演进
 
-搞定了代码结构的内外治理，我们再来拆解求职派最受开发者欢迎的“双模运行契约”。为什么很多同学夸求职派体验友好？因为克隆下仓库后不用装数据库、不用装缓存服务、不用起搜索引擎容器，敲一行 `./mvnw spring-boot:run -pl app` 就能把整套多智能体平台跑起来；而真要部署到阿里云或腾讯云服务器对外营业时，又能无缝切换到工业级持久化底座。
+搞定了代码结构的内外治理，我们再来拆解求职派在基础设施层上的“同构数据库 + 双模中间件”演进契约。早期不少实战项目为了省事在开发态挂一套嵌入式数据库并开启 ORM 自动改表，上线才切回 MySQL 跑迁移脚本，结果开发期埋下的方言分叉与变更集漏测问题全拖到了发版前夜爆发；而如果在本地强制要求安装笨重的分布式搜索集群与外部缓存集群，又会把开发者的本机内存榨干。
 
-这套双模切换的总开关握在 Maven Profile 手里，而不是靠手工改一堆零散参数。默认激活的 `-Pdev` 开发模式加载 `resources-env/dev/application-dal.yaml`：关系型数据库采用嵌入式 H2 文件库（存储在 `workspace/datas/` 目录，仓库自带种子数据文件，拷贝一份即可隔离调试），并开启 Hibernate `ddl-auto: update` 自动同步实体变更；职位混合检索在进程内读写工作空间下的本地持久化 Lucene 9.12.3 索引文件，未配远程向量密钥时自动退化为结构化过滤加 BM25 词项检索；限流与去重由进程内 Guava 缓存承接；多租户对话历史则通过 128 槽位分段锁加临时文件原子移动安全落入本地 YAML：
+求职派把这两类诉求切分得清清楚楚：在关系型数据库层，`dev`、`test`、`prod` 全环境统一采用 **MySQL 8 + Liquibase** 同构演进，默认激活的 `dev` 模式与生产模式一样强制设置 Hibernate `ddl-auto: none`，配置好 `.env` 后敲一行 `./mvnw spring-boot:run -pl app` 即可自动创建目标库（`createDatabaseIfNotExist=true`）并执行全量变更集与种子字典初始化。而在检索、限流与会话层，本地默认保持零额外中间件体验：职位混合检索在进程内读写工作空间下的本地持久化 Lucene 9.12.3 索引文件，未配远程向量密钥时自动退化为结构化过滤加 BM25 词项检索；限流与去重由进程内 Guava 滑动窗口缓存承接；多租户对话历史则通过 128 槽位分段锁加临时文件原子移动安全落入本地 YAML：
 
 ```java
 // core/.../agent/memory/FileSystemChatMemoryRepository.java
@@ -159,30 +159,34 @@ private final Striped<Lock> conversationLocks = Striped.lock(128);
 // 会话级分段锁串联“读取 -> 合并 -> 临时文件原子移动替换”，消除并发写覆盖
 ```
 
-当构建命令切换为 `-Ptest` 或 `-Pprod` 时，Maven 自动将底层驱动替换为 `mysql-connector-j` 与 `spring-boot-starter-liquibase`，加载生产级数据层配置：Hibernate 自动建表被强制锁死为 `ddl-auto: none`，所有库表结构与索引演进交由 `db.changelog-master.xml` 中的跨数据库标准变更集接管；检索侧在保持同源 Lucene 混合索引的同时支持挂载阿里云百炼远程重排模型提升排序精度；限流、消息去重与配额热缓存则支持通过配置项 `jobclaw.infra.redis.enabled=true` 按需挂载外部 Redis 扩展实现。
+当应用通过 `-Ptest` 或 `-Pprod` 部署至云服务器集群时，Maven 自动加载对应环境目录（`resources-env/test` 或 `prod`）下的连接池与调度参数，底层数据库共享同一份 `db.changelog-master.xml` 幂等账本；检索侧在保持同源 Lucene 混合索引的同时支持挂载阿里云百炼远程重排模型提升排序精度；限流、消息去重与配额热缓存则支持通过配置项 `jobclaw.infra.redis.enabled=true` 按需挂载外部 Redis 扩展实现。
 
-![双模数据库演进与工作空间文件组织](https://cdn.paicoding.com/stutymore/03-✅求职派技术架构设计-逐步拆解-20260702083233.png)
+![多环境同构数据库与工作空间文件组织](https://cdn.paicoding.com/stutymore/03-✅求职派技术架构设计-逐步拆解-20260702083233.png)
 
 ```mermaid
 flowchart LR
-    subgraph Dev["本地开发态（默认 -Pdev）"]
-        H2["H2 文件库 + Hibernate update"]
+    subgraph DB["全环境同构数据底座（dev / test / prod）"]
+        MYSQL["MySQL 8 自动建库 + Hibernate none + Liquibase 增量迁移"]
+    end
+
+    subgraph Dev["本地轻量开发态（默认 dev）"]
         L_LOCAL["本地 Lucene 9 索引（无向量密钥自动退化 BM25）"]
         G_CACHE["Guava 滑动窗口限流与 128 分段锁原子文件"]
     end
 
-    subgraph Prod["测试与生产态（-Ptest / -Pprod）"]
-        MYSQL["MySQL 8 + Hibernate none + Liquibase 增量迁移"]
+    subgraph Prod["生产高可用扩展态（-Ptest / -Pprod）"]
         L_REMOTE["Lucene 9 混合索引 + 远程精排模型"]
         REDIS_OPT["按需激活外部 Redis 分布式限流与幂等扩展"]
     end
 
-    Dev ==>|"编译期 Profile 驱动切换 + 运行期条件装配"| Prod
+    DB --> Dev
+    DB --> Prod
+    Dev ==>|"Profile 资源隔离 + 运行期条件装配"| Prod
 ```
 
-【截图：dev与test两套application-dal配置及Maven-Profile对比卡片；风格：checklist-card；截图目标：证明本地零中间件一键启动与生产MySQL+Liquibase+可选Redis架构平滑过渡；关键词：双模架构、Maven-Profile、Liquibase演进】
+【截图：多环境application-dal同构配置与双模缓存扩展对比卡片；风格：checklist-card；截图目标：证明全环境统一MySQL8+Liquibase消除方言分叉，同时检索缓存层支持本地免集群与生产可选Redis平滑演进；关键词：MySQL同构、双模缓存、Maven-Profile、Liquibase演进】
 
-**把本地启动复杂度压到最低是为了保护开发者的调试心流，把生产态表变更锁进 Liquibase 是为了敬畏线上数据安全。**
+**把关系型表结构全环境锁进 MySQL 8 与 Liquibase 是为了敬畏账务与数据安全，把检索与限流默认留在进程内是为了保护开发者的本地调试心流。**
 
 ## 05、对外三视图交付、多模态能力演进与双轨鉴权
 
@@ -246,23 +250,23 @@ sequenceDiagram
 
 ## ending
 
-拆完这一篇，求职派 V3 的技术架构骨架就已经纤毫毕现了：外有 22 个 Maven 模块与 SPI 接口划清物理楚河汉界，内有 Spring Modulith 架构单测盯死业务域单向依赖，下有 H2 零依赖与 MySQL + Liquibase 双模底座兼顾开发体验与生产稳健，上有 TTL 跨线程追踪与双轨安全鉴权保驾护航。
+拆完这一篇，求职派 V3 的技术架构骨架就已经纤毫毕现了：外有 22 个 Maven 模块与 SPI 接口划清物理楚河汉界，内有 Spring Modulith 架构单测盯死业务域单向依赖，下有全环境 MySQL 8 + Liquibase 同构底座与检索缓存双模扩展兼顾开发体验和生产稳健，上有 TTL 跨线程追踪与双轨安全鉴权保驾护航。
 
 【耐得住时间考验的工程架构不靠堆砌昂贵的分布式全家桶，而靠每一条依赖箭头都有编译期或单测约束，每一份外部组件都能在本地轻装上阵、在生产按需扩容。】
 
-看懂了模块边界与双模切换机制，本模块最后一篇重头戏，我们将深入 `db.changelog-master.xml` 的最新 7 组变更集，把支撑多租户投递、三阶段幂等配额账本、状态图持久化快照与安全令牌的核心数据库表结构逐一拆透。我们下期见。
+看懂了模块边界与基础设施演进机制，本模块最后一篇重头戏，我们将深入 `db.changelog-master.xml` 的最新 7 组变更集，把支撑多租户投递、三阶段幂等配额账本、状态图持久化快照与安全令牌的核心数据库表结构逐一拆透。我们下期见。
 
 ### 如何把求职派写到简历上？
 
-**项目名称**：JobClaw（求职派）模块化多租户智能体平台（架构治理与双模底座）
+**项目名称**：JobClaw（求职派）模块化多租户智能体平台（架构治理与弹性底座）
 
-**项目简介**：基于 Java 21、Spring Boot 4.0.5 与 Spring Modulith 构建的模块化多租户智能体平台，通过内外双层模块化治理、SPI 依赖倒置及双模基础设施演进，兼顾本地零外部依赖开发与生产环境高可靠商业运行。
+**项目简介**：基于 Java 21、Spring Boot 4.0.5 与 Spring Modulith 构建的模块化多租户智能体平台，通过内外双层模块化治理、SPI 依赖倒置、全环境 MySQL 8 + Liquibase 同构数据层及双模检索缓存演进，兼顾本地轻量化联调与生产环境高可靠商业运行。
 
-**核心技术栈**：Java 21、Spring Boot 4.0.5、Spring AI 2.0、Spring Modulith 2.0.3、Apache Lucene 9.12.3、MySQL 8 / H2、Liquibase、JobRunr 8.5、TransmittableThreadLocal、Micrometer。
+**核心技术栈**：Java 21、Spring Boot 4.0.5、Spring AI 2.0、Spring Modulith 2.0.3、Apache Lucene 9.12.3、MySQL 8、Liquibase、JobRunr 8.5、TransmittableThreadLocal、Micrometer。
 
 **核心职责**：
 - 规划 6 大顶层模块组共 22 个 Maven 子工程分层架构，基于 SPI 依赖倒置下沉检索、配额、看板与限流契约，解耦业务智能体与顶层持久化实体；引入 Spring Modulith 声明业务域依赖白名单并编写字节码架构守护单测，阻断跨包循环依赖。
-- 设计基于 Maven Profile 与条件装配的双模基础设施方案：开发态采用嵌入式 H2、Guava 滑动窗口与 128 槽分段锁原子写文件实现零中间件一键启动；生产态平滑切换 MySQL 8、Liquibase 跨方言增量变更集与可选外部 Redis 扩展。
+- 推进 `dev / test / prod` 全环境关系型数据库同构治理，统一采用 MySQL 8 与 Liquibase 声明式幂等变更集消除多环境方言偏差；检索与限流层设计条件化双模方案，本地采用持久化 Lucene 索引、Guava 滑动窗口与 128 槽分段锁原子文件免除外部集群依赖，生产态按需挂载外部 Redis 扩展。
 - 统一构建 Next.js 静态工作台、REST/SSE 接口与 `/api/mcp` 工具服务端三视图交付体系，落地网页端 JWT 角色鉴权与外部工具端 SHA-256 哈希令牌加每分钟滑动桶限流的双轨安全认证。
 - 集成 `TransmittableThreadLocal` 解决 `@Async` 事件总线、响应式流与后台调度线程池切换导致的租户上下文丢失问题，结合 Micrometer 输出符合 OpenTelemetry GenAI 语义规范的追踪埋点与敏感信息脱敏日志。
 - 重构大模型用量监控大盘统计查询，将原全表拉取至 JVM 内存遍历汇总优化为支持按租户筛选的数据库端 `COUNT/SUM` 构造器投影聚合下推查询，消除高数据量下的堆内存抖动并实现大盘毫秒级响应。

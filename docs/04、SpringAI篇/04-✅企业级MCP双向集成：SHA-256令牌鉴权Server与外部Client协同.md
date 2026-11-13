@@ -164,7 +164,7 @@ spring:
           servers-configuration: classpath:mcp-servers.json
 ```
 
-这里有三个格外实用的实战经验值得收进你的工具箱。第一是**默认关闭保最小化启动**：`AGENT_MCP_CLIENT_ENABLED` 默认设为 `false`，这样没有安装 Node.js / `npx` 环境的新同学拉下仓库跑本地 H2 模式时，Spring 容器不会因为拉不起外部子进程而启动失败。
+这里有三个格外实用的实战经验值得收进你的工具箱。第一是**默认关闭保最小化启动**：`AGENT_MCP_CLIENT_ENABLED` 默认设为 `false`，这样没有安装 Node.js / `npx` 环境的新同学拉下仓库跑本地开发模式时，Spring 容器不会因为拉不起外部子进程而启动失败。
 
 第二是**跨操作系统启动命令差异隔离**：基于 `stdio` 标准输入输出管道启动本地外部 MCP 进程时，Linux 与 macOS 可以原样执行 `npx`，而在 Windows 环境下由于批处理脚本解析机制限制，必须写成 `cmd /c npx` 才能正常拉起进程，因此仓库分别提供了 `mcp-servers.json` 与 `mcp-servers-mac.json` 两套配置模板供不同开发机选用：
 

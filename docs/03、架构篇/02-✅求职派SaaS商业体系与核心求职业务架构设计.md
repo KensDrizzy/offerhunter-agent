@@ -252,7 +252,7 @@ sequenceDiagram
 
 **项目简介**：面向校招与社招全周期打造的商业级多租户智能体 SaaS 平台，涵盖多源职位采集与人工断点审批、Lucene 9 混合检索推荐、人岗四维差距诊断、VIP 状态化模拟面试、个人投递漏斗看板及微信支付算力计费体系。
 
-**核心技术栈**：Java 21、Spring Boot 4.0.5、Spring AI 2.0、LangGraph4J 1.6.0-rc4、Apache Lucene 9.12.3、JobRunr、JWT、SSE、微信支付 V3、MySQL/H2。
+**核心技术栈**：Java 21、Spring Boot 4.0.5、Spring AI 2.0、LangGraph4J 1.6.0-rc4、Apache Lucene 9.12.3、JobRunr、JWT、SSE、微信支付 V3、MySQL 8、Liquibase。
 
 **核心职责**：
 - 设计基于 LangGraph4J 与数据库持久化检查点的多源职位采集清洗工作流，支持六类异构输入与采集源哈希去重，基于清洗置信度实现高质量草稿自动入库与低置信度草稿非阻塞断点挂起、后台人工修订恢复。

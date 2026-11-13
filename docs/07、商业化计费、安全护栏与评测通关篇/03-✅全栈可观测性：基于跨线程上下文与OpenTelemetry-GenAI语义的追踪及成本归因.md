@@ -214,7 +214,7 @@ flowchart LR
 flowchart LR
     UI["管理后台 / 个人用量看板"] --> Svc["用量统计服务"]
     Svc --> SQL["单条 JPQL 构造器聚合查询\nCOUNT + CASE WHEN SUM"]
-    SQL --> DB[("MySQL / H2\nllm_invocation 索引扫描")]
+    SQL --> DB[("MySQL 8\nllm_invocation 索引扫描")]
     DB --> DTO["几十字节轻量标量结果\n(零实体列表内存加载)"]
     DTO --> Safe["空表 null 安全兜底与均值/成功率换算"]
 ```
