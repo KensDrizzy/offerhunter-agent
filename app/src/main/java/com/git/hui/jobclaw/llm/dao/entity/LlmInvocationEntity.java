@@ -21,7 +21,7 @@ public class LlmInvocationEntity {
     private Long inputTokens;
     private Long outputTokens;
     private Long totalTokens;
-    private BigDecimal estimatedCost;
+    @Column(precision = 20, scale = 8) private BigDecimal estimatedCost;
     @Column(length = 2000) private String errorMessage;
     private Instant createTime;
 }

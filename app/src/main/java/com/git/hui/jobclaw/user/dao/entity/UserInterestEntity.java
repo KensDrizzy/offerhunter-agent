@@ -67,6 +67,18 @@ public class UserInterestEntity {
     private String position;
 
     /**
+     * 最近一次推送的岗位ID游标
+     */
+    @Column(name = "last_pushed_oc_id", nullable = false)
+    private Long lastPushedOcId = 0L;
+
+    /**
+     * 是否开启增量推送（1开启 / 0关闭）
+     */
+    @Column(name = "push_enabled", nullable = false)
+    private Integer pushEnabled = 1;
+
+    /**
      * 创建时间
      */
     @Column(name = "create_time")

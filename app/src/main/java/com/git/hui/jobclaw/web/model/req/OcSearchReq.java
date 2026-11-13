@@ -66,4 +66,14 @@ public class OcSearchReq extends PageReq {
     private Integer state;
 
     private Integer notState;
+
+    private String education;
+
+    private String experience;
+
+    private Integer salaryMin;
+
+    private Integer salaryMax;
+
+    private String techTag;
 }

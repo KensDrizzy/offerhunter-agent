@@ -61,4 +61,16 @@ public class OcSaveReq extends PageReq {
     private String internalReferralCode;
 
     private String remarks;
+
+    private String salary;
+
+    private Integer salaryMin;
+
+    private Integer salaryMax;
+
+    private String education;
+
+    private String experience;
+
+    private String techTags;
 }

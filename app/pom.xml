@@ -53,6 +53,11 @@
             <artifactId>anthropic</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <dependency>
+            <groupId>com.git.hui.jobclaw.provider</groupId>
+            <artifactId>ali</artifactId>
+            <version>${project.version}</version>
+        </dependency>
 
 
         <!--  plugins  -->
@@ -185,6 +190,12 @@
             <groupId>com.github.liuyueyi.media</groupId>
             <artifactId>qrcode-plugin</artifactId>
             <version>${qrcode-plugin.version}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.modulith</groupId>
+            <artifactId>spring-modulith-core</artifactId>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 

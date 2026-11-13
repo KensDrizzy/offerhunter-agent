@@ -232,4 +232,363 @@
     <changeSet id="260917_00000002" author="Codex">
         <sqlFile dbms="mysql" endDelimiter=";" encoding="UTF-8" path="db/changelog/update_data_260917_multimodal.sql"/>
     </changeSet>
+
+    <!-- AI-GENERATED AIDEV-NOTE: V3 扩展职位结构化字段与订阅增量推送游标（兼容 H2/MySQL） -->
+    <changeSet id="261113_00000001" author="Codex">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="oc_info" columnName="salary"/>
+            </not>
+            <not>
+                <columnExists tableName="user_interest" columnName="last_pushed_oc_id"/>
+            </not>
+        </preConditions>
+        <addColumn tableName="oc_info">
+            <column name="salary" type="varchar(128)" defaultValue="" remarks="原始薪资描述">
+                <constraints nullable="false"/>
+            </column>
+            <column name="salary_min" type="int" remarks="折算月薪下限（千元/K）"/>
+            <column name="salary_max" type="int" remarks="折算月薪上限（千元/K）"/>
+            <column name="education" type="varchar(64)" defaultValue="" remarks="最低学历要求">
+                <constraints nullable="false"/>
+            </column>
+            <column name="experience" type="varchar(64)" defaultValue="" remarks="工作经验要求">
+                <constraints nullable="false"/>
+            </column>
+            <column name="tech_tags" type="varchar(512)" defaultValue="" remarks="逗号分隔的标准化技能与岗位标签">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+        <createIndex tableName="oc_info" indexName="idx_oc_info_edu_exp">
+            <column name="education"/>
+            <column name="experience"/>
+        </createIndex>
+        <createIndex tableName="oc_info" indexName="idx_oc_info_salary">
+            <column name="salary_min"/>
+            <column name="salary_max"/>
+        </createIndex>
+        <addColumn tableName="user_interest">
+            <column name="last_pushed_oc_id" type="bigint" defaultValueNumeric="0" remarks="最近一次推送的岗位ID游标">
+                <constraints nullable="false"/>
+            </column>
+            <column name="push_enabled" type="tinyint" defaultValueNumeric="1" remarks="是否开启增量推送（1开启/0关闭）">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+
+    <!-- 多租户个人投递跟进表 -->
+    <changeSet id="261113_00000002" author="Codex">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="user_job_application"/>
+            </not>
+        </preConditions>
+        <createTable tableName="user_job_application" remarks="多租户个人投递跟进看板表">
+            <column name="id" type="bigint" autoIncrement="true" remarks="主键ID">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="user_id" type="bigint" remarks="求职派用户ID">
+                <constraints nullable="false"/>
+            </column>
+            <column name="oc_id" type="bigint" remarks="正式岗位ID">
+                <constraints nullable="false"/>
+            </column>
+            <column name="stage" type="varchar(32)" defaultValue="SAVED" remarks="投递阶段枚举">
+                <constraints nullable="false"/>
+            </column>
+            <column name="match_score" type="int" remarks="最近一次人岗匹配评分（0~100）"/>
+            <column name="gap_summary" type="varchar(1000)" defaultValue="" remarks="人岗核心差距与准备建议摘要">
+                <constraints nullable="false"/>
+            </column>
+            <column name="referral_used" type="tinyint" defaultValueNumeric="0" remarks="是否使用内推码（0否/1是）">
+                <constraints nullable="false"/>
+            </column>
+            <column name="next_action_time" type="datetime" remarks="下一关键节点时间"/>
+            <column name="remind_task_id" type="varchar(64)" defaultValue="" remarks="关联的JobRunr提醒任务ID">
+                <constraints nullable="false"/>
+            </column>
+            <column name="notes" type="varchar(2000)" defaultValue="" remarks="候选人投递备注与面经复盘摘要">
+                <constraints nullable="false"/>
+            </column>
+            <column name="state" type="int" defaultValueNumeric="1" remarks="记录状态（1正常/-1删除）">
+                <constraints nullable="false"/>
+            </column>
+            <column name="create_time" type="datetime" remarks="创建时间">
+                <constraints nullable="false"/>
+            </column>
+            <column name="update_time" type="datetime" remarks="更新时间">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <createIndex tableName="user_job_application" indexName="uk_user_job_app_user_oc" unique="true">
+            <column name="user_id"/>
+            <column name="oc_id"/>
+        </createIndex>
+        <createIndex tableName="user_job_application" indexName="idx_user_job_app_user_stage">
+            <column name="user_id"/>
+            <column name="stage"/>
+            <column name="update_time"/>
+        </createIndex>
+        <createIndex tableName="user_job_application" indexName="idx_user_job_app_next_time">
+            <column name="next_action_time"/>
+        </createIndex>
+    </changeSet>
+
+    <!-- 多租户算力配额账户表 -->
+    <changeSet id="261113_00000003" author="Codex">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="user_quota_account"/>
+            </not>
+        </preConditions>
+        <createTable tableName="user_quota_account" remarks="多租户算力配额账户表">
+            <column name="id" type="bigint" autoIncrement="true" remarks="主键ID">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="user_id" type="bigint" remarks="用户ID">
+                <constraints nullable="false"/>
+            </column>
+            <column name="tier_code" type="varchar(32)" defaultValue="FREE" remarks="权益档位">
+                <constraints nullable="false"/>
+            </column>
+            <column name="daily_free_tokens" type="bigint" defaultValueNumeric="50000" remarks="每日免费额度上限">
+                <constraints nullable="false"/>
+            </column>
+            <column name="daily_used_tokens" type="bigint" defaultValueNumeric="0" remarks="当日已结算免费额度">
+                <constraints nullable="false"/>
+            </column>
+            <column name="daily_reset_date" type="varchar(16)" defaultValue="" remarks="最近一次日额度刷新日期">
+                <constraints nullable="false"/>
+            </column>
+            <column name="vip_package_tokens" type="bigint" defaultValueNumeric="0" remarks="会员周期配额包剩余Token">
+                <constraints nullable="false"/>
+            </column>
+            <column name="addon_tokens" type="bigint" defaultValueNumeric="0" remarks="加油包剩余Token">
+                <constraints nullable="false"/>
+            </column>
+            <column name="frozen_tokens" type="bigint" defaultValueNumeric="0" remarks="推理执行中预占冻结Token总量">
+                <constraints nullable="false"/>
+            </column>
+            <column name="total_consumed_tokens" type="bigint" defaultValueNumeric="0" remarks="历史累计结算消耗总Token">
+                <constraints nullable="false"/>
+            </column>
+            <column name="version" type="bigint" defaultValueNumeric="0" remarks="JPA乐观锁版本号">
+                <constraints nullable="false"/>
+            </column>
+            <column name="create_time" type="datetime" remarks="创建时间">
+                <constraints nullable="false"/>
+            </column>
+            <column name="update_time" type="datetime" remarks="更新时间">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <createIndex tableName="user_quota_account" indexName="uk_quota_account_user" unique="true">
+            <column name="user_id"/>
+        </createIndex>
+    </changeSet>
+
+    <!-- 三阶段幂等配额流水表 -->
+    <changeSet id="261113_00000004" author="Codex">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="quota_ledger"/>
+            </not>
+        </preConditions>
+        <createTable tableName="quota_ledger" remarks="三阶段幂等配额流水表">
+            <column name="id" type="bigint" autoIncrement="true" remarks="主键ID">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="biz_id" type="varchar(64)" remarks="业务关联单号">
+                <constraints nullable="false"/>
+            </column>
+            <column name="phase" type="varchar(16)" remarks="阶段枚举：RESERVE/SETTLE/RELEASE/GRANT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="user_id" type="bigint" remarks="用户ID">
+                <constraints nullable="false"/>
+            </column>
+            <column name="agent_id" type="varchar(64)" defaultValue="" remarks="触发调用的业务智能体标识">
+                <constraints nullable="false"/>
+            </column>
+            <column name="model_key" type="varchar(128)" defaultValue="" remarks="模型标识provider#modelName">
+                <constraints nullable="false"/>
+            </column>
+            <column name="reserved_tokens" type="bigint" defaultValueNumeric="0" remarks="预占冻结Token数量">
+                <constraints nullable="false"/>
+            </column>
+            <column name="actual_tokens" type="bigint" defaultValueNumeric="0" remarks="实际结算扣减或充值发放Token数量">
+                <constraints nullable="false"/>
+            </column>
+            <column name="delta_free" type="bigint" defaultValueNumeric="0" remarks="免费桶变动量">
+                <constraints nullable="false"/>
+            </column>
+            <column name="delta_vip" type="bigint" defaultValueNumeric="0" remarks="会员包变动量">
+                <constraints nullable="false"/>
+            </column>
+            <column name="delta_addon" type="bigint" defaultValueNumeric="0" remarks="加油包变动量">
+                <constraints nullable="false"/>
+            </column>
+            <column name="status" type="varchar(16)" defaultValue="SUCCESS" remarks="流水状态">
+                <constraints nullable="false"/>
+            </column>
+            <column name="remark" type="varchar(255)" defaultValue="" remarks="备注说明或异常冲正原因">
+                <constraints nullable="false"/>
+            </column>
+            <column name="create_time" type="datetime" remarks="创建时间">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <createIndex tableName="quota_ledger" indexName="uk_quota_ledger_biz_phase" unique="true">
+            <column name="biz_id"/>
+            <column name="phase"/>
+        </createIndex>
+        <createIndex tableName="quota_ledger" indexName="idx_quota_ledger_user_time">
+            <column name="user_id"/>
+            <column name="create_time"/>
+        </createIndex>
+    </changeSet>
+
+    <!-- 状态图持久化快照表 -->
+    <changeSet id="261113_00000005" author="Codex">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="langgraph_checkpoint"/>
+            </not>
+        </preConditions>
+        <createTable tableName="langgraph_checkpoint" remarks="LangGraph4J状态图持久化快照表">
+            <column name="id" type="bigint" autoIncrement="true" remarks="主键ID">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="thread_id" type="varchar(128)" remarks="状态图执行线程标识">
+                <constraints nullable="false"/>
+            </column>
+            <column name="checkpoint_id" type="varchar(128)" remarks="Checkpoint唯一标识">
+                <constraints nullable="false"/>
+            </column>
+            <column name="node_id" type="varchar(64)" defaultValue="" remarks="当前节点标识">
+                <constraints nullable="false"/>
+            </column>
+            <column name="next_node_id" type="varchar(64)" defaultValue="" remarks="下一目标节点标识">
+                <constraints nullable="false"/>
+            </column>
+            <column name="state_json" type="clob" remarks="序列化后的OcAgentState载荷">
+                <constraints nullable="false"/>
+            </column>
+            <column name="released" type="tinyint" defaultValueNumeric="0" remarks="归档释放标记（0活跃/1已释放）">
+                <constraints nullable="false"/>
+            </column>
+            <column name="seq_no" type="bigint" remarks="同一thread_id内单调递增序号">
+                <constraints nullable="false"/>
+            </column>
+            <column name="create_time" type="datetime" remarks="创建时间">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <createIndex tableName="langgraph_checkpoint" indexName="uk_lg_cp_thread_cp" unique="true">
+            <column name="thread_id"/>
+            <column name="checkpoint_id"/>
+        </createIndex>
+        <createIndex tableName="langgraph_checkpoint" indexName="idx_lg_cp_thread_seq">
+            <column name="thread_id"/>
+            <column name="released"/>
+            <column name="seq_no"/>
+        </createIndex>
+    </changeSet>
+
+    <!-- 草稿人工断点审批表 -->
+    <changeSet id="261113_00000006" author="Codex">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="draft_hitl_review"/>
+            </not>
+        </preConditions>
+        <createTable tableName="draft_hitl_review" remarks="采集清洗人工断点审批单表">
+            <column name="id" type="bigint" autoIncrement="true" remarks="审核单主键ID">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="thread_id" type="varchar(128)" remarks="关联的状态图thread_id">
+                <constraints nullable="false"/>
+            </column>
+            <column name="checkpoint_id" type="varchar(128)" remarks="挂起时的checkpoint_id">
+                <constraints nullable="false"/>
+            </column>
+            <column name="task_id" type="bigint" remarks="关联gather_task.id">
+                <constraints nullable="false"/>
+            </column>
+            <column name="draft_ids" type="varchar(1000)" remarks="待人工复核的草稿ID列表（逗号分隔）">
+                <constraints nullable="false"/>
+            </column>
+            <column name="confidence_score" type="int" defaultValueNumeric="0" remarks="清洗节点综合置信度得分（0~100）">
+                <constraints nullable="false"/>
+            </column>
+            <column name="risk_reason" type="varchar(512)" defaultValue="" remarks="触发人工审批原因">
+                <constraints nullable="false"/>
+            </column>
+            <column name="review_status" type="varchar(32)" defaultValue="PENDING" remarks="审批状态：PENDING/APPROVED/MODIFIED_APPROVED/REJECTED">
+                <constraints nullable="false"/>
+            </column>
+            <column name="reviewer_id" type="bigint" remarks="审批管理员用户ID"/>
+            <column name="review_comment" type="varchar(512)" defaultValue="" remarks="审批意见">
+                <constraints nullable="false"/>
+            </column>
+            <column name="create_time" type="datetime" remarks="创建时间">
+                <constraints nullable="false"/>
+            </column>
+            <column name="review_time" type="datetime" remarks="审批完成时间"/>
+        </createTable>
+        <createIndex tableName="draft_hitl_review" indexName="uk_hitl_thread_cp" unique="true">
+            <column name="thread_id"/>
+            <column name="checkpoint_id"/>
+        </createIndex>
+        <createIndex tableName="draft_hitl_review" indexName="idx_hitl_status_time">
+            <column name="review_status"/>
+            <column name="create_time"/>
+        </createIndex>
+    </changeSet>
+
+    <!-- MCP 安全访问令牌表 -->
+    <changeSet id="261113_00000007" author="Codex">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="mcp_api_token"/>
+            </not>
+        </preConditions>
+        <createTable tableName="mcp_api_token" remarks="MCP安全访问令牌表">
+            <column name="id" type="bigint" autoIncrement="true" remarks="主键ID">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="user_id" type="bigint" remarks="所属用户ID">
+                <constraints nullable="false"/>
+            </column>
+            <column name="token_name" type="varchar(64)" remarks="令牌备注名称">
+                <constraints nullable="false"/>
+            </column>
+            <column name="token_prefix" type="varchar(16)" remarks="令牌前缀掩码">
+                <constraints nullable="false"/>
+            </column>
+            <column name="token_sha256" type="varchar(64)" remarks="令牌SHA-256哈希值">
+                <constraints nullable="false"/>
+            </column>
+            <column name="scopes" type="varchar(255)" defaultValue="oc:read" remarks="授权范围">
+                <constraints nullable="false"/>
+            </column>
+            <column name="rate_limit_per_min" type="int" defaultValueNumeric="60" remarks="每分钟调用频次上限">
+                <constraints nullable="false"/>
+            </column>
+            <column name="expire_time" type="datetime" remarks="令牌过期时间"/>
+            <column name="state" type="int" defaultValueNumeric="1" remarks="状态（1正常/-1吊销）">
+                <constraints nullable="false"/>
+            </column>
+            <column name="create_time" type="datetime" remarks="创建时间">
+                <constraints nullable="false"/>
+            </column>
+            <column name="update_time" type="datetime" remarks="更新时间">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <createIndex tableName="mcp_api_token" indexName="uk_mcp_token_sha256" unique="true">
+            <column name="token_sha256"/>
+        </createIndex>
+    </changeSet>
 </databaseChangeLog>

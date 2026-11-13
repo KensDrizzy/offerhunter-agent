@@ -64,12 +64,25 @@ public class RechargeService {
 
     private final CouponService couponService;
 
-    public RechargeService(RechargeRepository rechargeRepository, ThirdPayHandler thirdPayHandler, UserService userService, CommonDictService commonDictService, CouponService couponService) {
+    private final JpaQuotaManager jpaQuotaManager;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public RechargeService(RechargeRepository rechargeRepository,
+                           ThirdPayHandler thirdPayHandler,
+                           UserService userService,
+                           CommonDictService commonDictService,
+                           CouponService couponService,
+                           @org.springframework.beans.factory.annotation.Autowired(required = false) JpaQuotaManager jpaQuotaManager) {
         this.rechargeRepository = rechargeRepository;
         this.thirdPayHandler = thirdPayHandler;
         this.userService = userService;
         this.commonDictService = commonDictService;
         this.couponService = couponService;
+        this.jpaQuotaManager = jpaQuotaManager;
+    }
+
+    public RechargeService(RechargeRepository rechargeRepository, ThirdPayHandler thirdPayHandler, UserService userService, CommonDictService commonDictService, CouponService couponService) {
+        this(rechargeRepository, thirdPayHandler, userService, commonDictService, couponService, null);
     }
 
     /**
@@ -377,10 +390,10 @@ public class RechargeService {
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
     }
 
-    private void processAfterRechargeStatusChange(RechargeEntity entity, Integer oldStatus) {
+    public void processAfterRechargeStatusChange(RechargeEntity entity, Integer oldStatus) {
         // 更新优惠券使用次数
         this.autoUpdateCouponCnt(entity.getCouponCode(), oldStatus, entity.getStatus());
-        // 更新用户VIP信息
+        // 更新用户VIP信息与算力配额包
         this.autoUpdateUserVipInfo(entity, oldStatus);
     }
 
@@ -412,8 +425,13 @@ public class RechargeService {
     }
 
     private void autoUpdateUserVipInfo(RechargeEntity entity, Integer oldStatus) {
-        if (!oldStatus.equals(RechargeStatusEnum.SUCCEED.getValue()) && RechargeStatusEnum.SUCCEED.getValue().equals(entity.getStatus())) {
-            userService.updateUserVipInfo(entity.getUserId(), IntBaseEnum.getEnumByCode(RechargeLevelEnum.class, entity.getVipLevel()));
+        if (!Objects.equals(oldStatus, RechargeStatusEnum.SUCCEED.getValue())
+                && RechargeStatusEnum.SUCCEED.getValue().equals(entity.getStatus())) {
+            RechargeLevelEnum vipLevel = IntBaseEnum.getEnumByCode(RechargeLevelEnum.class, entity.getVipLevel());
+            userService.updateUserVipInfo(entity.getUserId(), vipLevel);
+            if (jpaQuotaManager != null && vipLevel != null) {
+                jpaQuotaManager.grantVipPackage("RECHARGE_" + entity.getId(), entity.getUserId(), vipLevel);
+            }
         }
     }
 

@@ -1,10 +1,12 @@
 package com.git.hui.jobclaw.oc.mcp;
 
-import com.git.hui.jobclaw.gather.service.ai.OcAiModelContext;
+import com.git.hui.jobclaw.core.providers.ModelConfig;
+import com.git.hui.jobclaw.core.providers.ModelProviders;
 import com.git.hui.jobclaw.oc.service.OcService;
 import com.git.hui.jobclaw.util.DateUtil;
 import com.git.hui.jobclaw.web.model.res.OcVo;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.prompt.PromptTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
@@ -20,7 +22,7 @@ import java.util.Map;
  */
 @Service
 public class WechatBlogPublishService {
-    private final OcAiModelContext ocAiModelContext;
+    private final ModelProviders modelProviders;
 
     private final OcService ocService;
 
@@ -61,18 +63,15 @@ public class WechatBlogPublishService {
             """;
 
 
-    public WechatBlogPublishService(OcAiModelContext ocAiModelContext, OcService ocService) {
-        this.ocAiModelContext = ocAiModelContext;
+    public WechatBlogPublishService(ModelProviders modelProviders, OcService ocService) {
+        this.modelProviders = modelProviders;
         this.ocService = ocService;
     }
 
     /**
      * 发布今天上新的公众号文章内容
-     *
-     * @return
      */
     public String publishTodayOcInfo() {
-        // 查询今天新上的oc列表信息
         List<OcVo> list = ocService.searchTodayOcList();
         if (CollectionUtils.isEmpty(list)) {
             return "今日没有上新";
@@ -105,10 +104,10 @@ public class WechatBlogPublishService {
 
         String text = "";
         if (ocCnt > 0) {
-            text += "\n## 校招信息\n\n" + ocInfo.toString();
+            text += "\n## 校招信息\n\n" + ocInfo;
         }
         if (internshipCnt > 0) {
-            text += "\n## 实习信息\n\n" + internship.toString();
+            text += "\n## 实习信息\n\n" + internship;
         }
 
         String promp = new PromptTemplate(blogs)
@@ -118,12 +117,12 @@ public class WechatBlogPublishService {
                         , "internshipCnt", internshipCnt
                 ));
 
-        return this.ocAiModelContext
-                .getMainChatClient()
+        ChatModel chatModel = (ChatModel) modelProviders.getModel(ModelProviders.DEFAULT_PREFERENCE, ModelConfig.ModelType.TEXT);
+        return ChatClient.builder(chatModel)
+                .build()
                 .prompt()
                 .system("你现在是一个善于发布公众号的专家，善于使用各种工具。我会给你提供发布公众号的工具调用，请你基于这些工具调用来实现发布公众号。不需要二次确认，直接生成微信公众号文章并自动发布")
                 .user(promp)
                 .call().content();
     }
-
 }

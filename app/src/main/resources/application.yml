@@ -1,6 +1,8 @@
 spring:
   application:
     name: jobclaw
+  modulith:
+    detection-strategy: explicitly-annotated
   config:
     import: classpath:application-ai.yaml,classpath:application-dal.yaml,optional:classpath:application-private.yml
   web:

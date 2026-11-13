@@ -1,9 +1,7 @@
-/**
- * 用户服务：
- * 1. 登录、鉴权
- * 2. 会员充值
- *
- * @author YiHui
- * @date 2025/7/14
- */
+@org.springframework.modulith.ApplicationModule(
+        id = "user",
+        displayName = "多租户用户与会员支付及算力配额模块",
+        type = org.springframework.modulith.ApplicationModule.Type.OPEN,
+        allowedDependencies = {"configs", "gather"}
+)
 package com.git.hui.jobclaw.user;

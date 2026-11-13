@@ -12,13 +12,13 @@ import com.git.hui.jobclaw.core.bizexception.BizException;
 import com.git.hui.jobclaw.core.bizexception.StatusEnum;
 import com.git.hui.jobclaw.configs.service.CommonDictService;
 import com.git.hui.jobclaw.constants.gather.GatherTargetTypeEnum;
+import com.git.hui.jobclaw.gather.convert.GatherDraftConvert;
 import com.git.hui.jobclaw.gather.model.GatherFileBo;
 import com.git.hui.jobclaw.gather.model.GatherDraftContext;
 import com.git.hui.jobclaw.gather.model.GatherOcDraftBo;
 import com.git.hui.jobclaw.gather.model.GatherTaskProcessBo;
 import com.git.hui.jobclaw.gather.model.GatherTaskResultBo;
 import com.git.hui.jobclaw.gather.model.TaskChangeListener;
-import com.git.hui.jobclaw.oc.convert.DraftConvert;
 import com.git.hui.jobclaw.oc.dao.entity.OcDraftEntity;
 import com.git.hui.jobclaw.oc.service.GatherService;
 import com.git.hui.jobclaw.core.utils.json.IntBaseEnum;
@@ -195,7 +195,9 @@ public class OfferGatherService {
         }
         List<GatherOcDraftBo> list = func.apply(req);
         log.info("大模型提取后业务对象是：{}", JsonUtil.toStr(list));
-        GatherVo res = gatherService.saveDraftDataList(DraftConvert.convert(list), context);
+        GatherDraftContext safeCtx = context == null ? GatherDraftContext.empty() : context;
+        GatherVo res = gatherService.saveDraftDataList(
+                GatherDraftConvert.convert(list), safeCtx.sourceId(), safeCtx.taskId(), safeCtx.normalizedRunnerType());
         return res;
     }
 
@@ -224,7 +226,9 @@ public class OfferGatherService {
         // AI-GENERATED AIDEV-NOTE: 全部批次校验通过才保存，失败不得被吞掉后标记成功。
         List<GatherOcDraftBo> list = gatherAiAgent.gatherRecords(req.model(),
                 GatherSourceRecords.rows(pair.getFirst(), pair.getSecond())).requireComplete();
-        return gatherService.saveDraftDataList(DraftConvert.convert(list), context);
+        GatherDraftContext safeCtx = context == null ? GatherDraftContext.empty() : context;
+        return gatherService.saveDraftDataList(
+                GatherDraftConvert.convert(list), safeCtx.sourceId(), safeCtx.taskId(), safeCtx.normalizedRunnerType());
     }
 
     private List<OcDraftEntity> safeDraftList(List<OcDraftEntity> list) {

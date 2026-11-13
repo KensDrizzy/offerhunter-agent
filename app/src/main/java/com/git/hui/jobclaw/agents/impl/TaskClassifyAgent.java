@@ -25,8 +25,12 @@ public class TaskClassifyAgent extends BaseAgent {
      */
     public static final String AGENT_NAME = "task_classify";
 
+    private final GatherTaskService gatherTaskService;
+
     @Autowired
-    private GatherTaskService gatherTaskService;
+    public TaskClassifyAgent(GatherTaskService gatherTaskService) {
+        this.gatherTaskService = gatherTaskService;
+    }
 
     @Override
     public String agentName() {
