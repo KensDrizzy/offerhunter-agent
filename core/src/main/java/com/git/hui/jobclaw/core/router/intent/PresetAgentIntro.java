@@ -57,6 +57,22 @@ public enum PresetAgentIntro implements BizAgent.AgentIntro {
             """, "智能职位推荐助手，根据用户的个人偏好和求职需求,从职位库中智能检索并推荐最匹配的岗位", ""),
 
     /**
+     * JOB_MATCH: 人岗匹配评分与差距诊断
+     */
+    JOB_MATCH("JobMatchAgent",
+            "人岗多维匹配评分与简历差距诊断助手",
+            "评估个人画像与目标岗位的匹配度并给出补强方案",
+            "/match"),
+
+    /**
+     * MOCK_INTERVIEW: 绑定目标岗位的状态化模拟面试官（VIP专享）
+     */
+    MOCK_INTERVIEW("MockInterviewAgent",
+            "绑定目标岗位的状态化模拟面试追问官（VIP专享）",
+            "围绕目标岗位要求与个人经历开展分阶段深挖追问与面评",
+            "/interview"),
+
+    /**
      * SUBSCRIBE: 订阅推送
      * 触发场景：用户想订阅某个岗位的推送通知
      */

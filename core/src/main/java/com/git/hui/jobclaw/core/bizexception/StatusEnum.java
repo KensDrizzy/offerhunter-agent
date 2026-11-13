@@ -42,6 +42,10 @@ public enum StatusEnum {
     // 全局，数据不存在
     RECORDS_NOT_EXISTS(100_404_001, "记录不存在:%s"),
 
+    // 配额与限流相关
+    QUOTA_EXHAUSTED(100_429_001, "今日免费算力额度已用完，开通会员即可解锁高阶模型与充足配额~"),
+    RATE_LIMITED(100_429_002, "发送频率过快，请稍后再试~"),
+
     // 系统异常
     UNEXPECT_ERROR(100_500_001, "非预期异常:%s"),
 

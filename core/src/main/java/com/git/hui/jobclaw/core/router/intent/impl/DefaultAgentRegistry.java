@@ -34,17 +34,19 @@ public class DefaultAgentRegistry implements AgentRegistry {
 
     // 意图类型 -> Agent ID列表（按优先级）
     // AIDEV-NOTE: 可配置化
-    private static final Map<PresetAgentIntro, List<String>> INTENT_AGENT_MAPPING = Map.of(
-            PresetAgentIntro.COLLECT, List.of(PresetAgentIntro.COLLECT.getAgentId(), PresetAgentIntro.DEFAULT.getAgentId()),
-            PresetAgentIntro.RECOMMEND, List.of(PresetAgentIntro.RECOMMEND.getAgentId(), PresetAgentIntro.DEFAULT.getAgentId()),
-            PresetAgentIntro.SUBSCRIBE, List.of(PresetAgentIntro.SUBSCRIBE.getAgentId(), PresetAgentIntro.DEFAULT.getAgentId()),
-            PresetAgentIntro.QUERY, List.of(PresetAgentIntro.QUERY.getAgentId(), PresetAgentIntro.DEFAULT.getAgentId()),
-            PresetAgentIntro.PROFILE, List.of(PresetAgentIntro.PROFILE.getAgentId(), PresetAgentIntro.DEFAULT.getAgentId()),
-            PresetAgentIntro.HELP, List.of(PresetAgentIntro.HELP.getAgentId(), PresetAgentIntro.DEFAULT.getAgentId()),
-            PresetAgentIntro.DEFAULT, List.of(PresetAgentIntro.DEFAULT.getAgentId()),
-            PresetAgentIntro.SWITCH_AGENT, List.of(),
-            PresetAgentIntro.LIST_AGENTS, List.of(),
-            PresetAgentIntro.RESET, List.of()
+    private static final Map<PresetAgentIntro, List<String>> INTENT_AGENT_MAPPING = Map.ofEntries(
+            Map.entry(PresetAgentIntro.COLLECT, List.of(PresetAgentIntro.COLLECT.getAgentId(), PresetAgentIntro.DEFAULT.getAgentId())),
+            Map.entry(PresetAgentIntro.RECOMMEND, List.of(PresetAgentIntro.RECOMMEND.getAgentId(), PresetAgentIntro.DEFAULT.getAgentId())),
+            Map.entry(PresetAgentIntro.JOB_MATCH, List.of(PresetAgentIntro.JOB_MATCH.getAgentId(), PresetAgentIntro.DEFAULT.getAgentId())),
+            Map.entry(PresetAgentIntro.MOCK_INTERVIEW, List.of(PresetAgentIntro.MOCK_INTERVIEW.getAgentId())),
+            Map.entry(PresetAgentIntro.SUBSCRIBE, List.of(PresetAgentIntro.SUBSCRIBE.getAgentId(), PresetAgentIntro.DEFAULT.getAgentId())),
+            Map.entry(PresetAgentIntro.QUERY, List.of(PresetAgentIntro.QUERY.getAgentId(), PresetAgentIntro.DEFAULT.getAgentId())),
+            Map.entry(PresetAgentIntro.PROFILE, List.of(PresetAgentIntro.PROFILE.getAgentId(), PresetAgentIntro.DEFAULT.getAgentId())),
+            Map.entry(PresetAgentIntro.HELP, List.of(PresetAgentIntro.HELP.getAgentId(), PresetAgentIntro.DEFAULT.getAgentId())),
+            Map.entry(PresetAgentIntro.DEFAULT, List.of(PresetAgentIntro.DEFAULT.getAgentId())),
+            Map.entry(PresetAgentIntro.SWITCH_AGENT, List.of()),
+            Map.entry(PresetAgentIntro.LIST_AGENTS, List.of()),
+            Map.entry(PresetAgentIntro.RESET, List.of())
     );
 
     @Override

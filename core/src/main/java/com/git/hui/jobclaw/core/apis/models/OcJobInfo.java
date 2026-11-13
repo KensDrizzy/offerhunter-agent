@@ -141,4 +141,28 @@ public interface OcJobInfo {
      * @return 更新时间
      */
     Date getUpdateTime();
+
+    default String getSalary() {
+        return "";
+    }
+
+    default Integer getSalaryMin() {
+        return null;
+    }
+
+    default Integer getSalaryMax() {
+        return null;
+    }
+
+    default String getEducation() {
+        return "";
+    }
+
+    default String getExperience() {
+        return "";
+    }
+
+    default String getTechTags() {
+        return "";
+    }
 }
