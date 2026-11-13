@@ -63,34 +63,33 @@ public class TaskManager {
                 task.getName(), task.getId(), executionTime, createdAt, jobClawUserId);
     }
 
+    public static String buildRecurringJobId(String jobClawUserId, String taskName) {
+        String safeUser = (jobClawUserId == null || jobClawUserId.isBlank()) ? "default" : jobClawUserId.trim();
+        return safeUser + ":" + taskName;
+    }
+
     /**
-     * 为指定用户调度周期性任务
-     *
-     * @param cronExpression cron表达式
-     * @param name 任务名称
-     * @param description 任务描述
-     * @param jobClawUserId 用户ID（必填）
+     * 为指定用户调度周期性任务（按 jobClawUserId:taskName 隔离 JobRunr 周期任务 ID，防止跨租户覆盖）
      */
     public void scheduleRecurrently(String cronExpression, String name, String description, String jobClawUserId) {
         RecurringTask recurringTask = taskRepository.save(RecurringTask.newRecurringTask(name,
                 description,
                 jobClawUserId,
                 cronExpression));
-        jobScheduler.<RecurringTaskHandler>scheduleRecurrently(recurringTask.getName(),
+        String recurringJobId = buildRecurringJobId(jobClawUserId, recurringTask.getName());
+        jobScheduler.<RecurringTaskHandler>scheduleRecurrently(recurringJobId,
                 cronExpression,
                 x -> x.executeTask(recurringTask.getId()));
-        log.info("Task '{}' ({}) has been scheduled recurrently with cronExpression {} for user {}.",
+        log.info("Task '{}' ({}, jobId={}) has been scheduled recurrently with cronExpression {} for user {}.",
                 name,
                 recurringTask.getId(),
+                recurringJobId,
                 cronExpression,
                 jobClawUserId);
     }
 
     /**
      * 删除指定用户的周期性任务
-     *
-     * @param name 任务名称
-     * @param jobClawUserId 用户ID（必填）
      */
     public void deleteRecurringTask(String name, String jobClawUserId) {
         RecurringTask recurringTask = taskRepository.getRecurringTasksByUser(jobClawUserId)
@@ -98,16 +97,22 @@ public class TaskManager {
                 .filter(x -> x.getName().equals(name))
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Recurring task with name " + name + " was not found for user " + jobClawUserId));
-        jobScheduler.deleteRecurringJob(recurringTask.getName());
+        String recurringJobId = buildRecurringJobId(jobClawUserId, recurringTask.getName());
+        jobScheduler.deleteRecurringJob(recurringJobId);
         List<Job> jobList = storageProvider.getJobList(StateName.SCHEDULED,
                 Paging.AmountBasedList.ascOnUpdatedAt(1000));
-        jobList.stream()
-                .filter(j -> j.getRecurringJobId().map(recurringTask.getName()::equals).orElse(false))
-                .map(Job::getId)
-                .findFirst()
-                .ifPresent(jobScheduler::delete);
+        if (jobList != null) {
+            jobList.stream()
+                    .filter(j -> j.getRecurringJobId()
+                            .map(id -> recurringJobId.equals(id) || recurringTask.getName().equals(id))
+                            .orElse(false))
+                    .map(Job::getId)
+                    .findFirst()
+                    .ifPresent(jobScheduler::delete);
+        }
         taskRepository.deleteRecurringTask(recurringTask.getId());
-        log.info("Recurring task '{}' ({}) has been deleted for user {}.", name, recurringTask.getId(), jobClawUserId);
+        log.info("Recurring task '{}' ({}, jobId={}) has been deleted for user {}.",
+                name, recurringTask.getId(), recurringJobId, jobClawUserId);
     }
 
     public List<RecurringTask> getAllRecurringTasks() {

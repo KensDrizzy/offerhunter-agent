@@ -108,8 +108,12 @@ public class WebSocketChannel extends AbsStreamChannel<WsMessage> {
             }
         }
 
+        String resolvedMsgId = StringUtils.isNotBlank(wsMsg.getMsgId())
+                ? wsMsg.getMsgId()
+                : "WS_" + java.util.UUID.randomUUID();
+
         return ChannelReceiveMessage.builder()
-                .msgId(StringUtils.isNotBlank(wsMsg.getMsgId()) ? wsMsg.getMsgId() : "WS_" + System.currentTimeMillis())
+                .msgId(resolvedMsgId)
                 .channel(name())
                 .message(wsMsg.getMessage())
                 .fromUserId(fromUserId)
@@ -119,7 +123,7 @@ public class WebSocketChannel extends AbsStreamChannel<WsMessage> {
                 .stream(true)
                 .passThrough(Map.of(
                         "sessionId", jobClawUserId,
-                        "msgId", wsMsg.getMsgId() != null ? wsMsg.getMsgId() : "WS_" + System.currentTimeMillis()
+                        "msgId", resolvedMsgId
                 ))
                 .build();
     }

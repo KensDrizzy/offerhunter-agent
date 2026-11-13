@@ -68,8 +68,9 @@ public class AnthropicModelProvider implements ModelProvider {
                         .getIfUnique(DefaultToolExecutionEligibilityPredicate::new))
                 .build();
 
-        if (SpringUtil.getBean(ChatModelObservationConvention.class) != null) {
-            chatModel.setObservationConvention(SpringUtil.getBean(ChatModelObservationConvention.class));
+        ChatModelObservationConvention convention = SpringUtil.getBeanOrNull(ChatModelObservationConvention.class);
+        if (convention != null) {
+            chatModel.setObservationConvention(convention);
         }
         return chatModel;
     }

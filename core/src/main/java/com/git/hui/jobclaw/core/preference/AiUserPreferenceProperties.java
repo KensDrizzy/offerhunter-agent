@@ -57,7 +57,7 @@ public class AiUserPreferenceProperties {
         if (defaultFallback != null) {
             return defaultFallback;
         }
-        if (NumberUtil.isNumber(userId)) {
+        if (NumberUtil.isNumber(userId) && aiUserPreferenceService != null) {
             return aiUserPreferenceService.loadUserPreferenceConfiguration(Long.valueOf(userId));
         } else {
             return null;

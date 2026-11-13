@@ -1,6 +1,7 @@
 package com.git.hui.jobclaw.core.router.intent;
 
 import com.git.hui.jobclaw.core.agent.BizAgent;
+import com.git.hui.jobclaw.core.apis.context.UserRoleEnum;
 
 import java.util.List;
 import java.util.Optional;
@@ -48,12 +49,29 @@ public interface AgentRegistry {
 
     /**
      * 根据意图类型获取合适的Agent列表
-     * AIDEV-NOTE: 返回按优先级排序的Agent列表
+     * AIDEV-NOTE: 返回按优先级排序且当前上下文角色有权限访问的Agent列表
      *
      * @param intentType 意图类型
      * @return 合适的Agent列表
      */
     List<BizAgent> getAgentsForIntent(PresetAgentIntro intentType);
+
+    /**
+     * 根据意图类型与明确用户角色获取授权Agent列表
+     */
+    default List<BizAgent> getAgentsForIntent(PresetAgentIntro intentType, UserRoleEnum role) {
+        UserRoleEnum effectiveRole = role == null ? UserRoleEnum.NORMAL : role;
+        return getAgentsForIntent(intentType).stream()
+                .filter(agent -> agent.permission().enabled(effectiveRole))
+                .toList();
+    }
+
+    /**
+     * 查找支持指定意图但当前角色无权访问的首选受限Agent（用于返回友好的会员/权限拦截提示）
+     */
+    default Optional<BizAgent> findDeniedAgentForIntent(PresetAgentIntro intentType, UserRoleEnum role) {
+        return Optional.empty();
+    }
 
     /**
      * 获取默认Agent

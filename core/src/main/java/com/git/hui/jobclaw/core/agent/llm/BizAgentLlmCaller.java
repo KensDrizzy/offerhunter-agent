@@ -1,16 +1,25 @@
 package com.git.hui.jobclaw.core.agent.llm;
 
 import com.git.hui.jobclaw.core.agent.IIdentityAgent;
+import com.git.hui.jobclaw.core.agent.memory.ContextBudgetAdvisor;
+import com.git.hui.jobclaw.core.agent.memory.FileSystemChatMemoryRepository;
 import com.git.hui.jobclaw.core.agent.models.UserConversationInfo;
 import com.git.hui.jobclaw.core.agent.react.ReActAdvisor;
 import com.git.hui.jobclaw.core.channel.ChannelReceiveMessage;
+import com.git.hui.jobclaw.core.guardrails.InputGuardrailAdvisor;
+import com.git.hui.jobclaw.core.guardrails.OutputGuardrailAdvisor;
 import com.git.hui.jobclaw.core.providers.ModelConfig;
 import com.git.hui.jobclaw.core.providers.ModelProviders;
+import com.git.hui.jobclaw.core.tools.LuceneDynamicToolAdvisor;
+import com.git.hui.jobclaw.core.tools.ToolAccessPolicy;
+import com.git.hui.jobclaw.core.utils.SpringUtil;
+import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
 import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
+import org.springframework.ai.chat.client.advisor.api.Advisor;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
@@ -26,20 +35,21 @@ import org.springframework.util.CollectionUtils;
 import org.springframework.util.MimeType;
 import reactor.core.publisher.Flux;
 
-import java.nio.file.Path;
-import java.nio.file.Files;
 import java.io.IOException;
-import java.util.Locale;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
- * 业务Agent LLM调用封装:（默认不会加载用户的偏好信息，如果某个业务Agent需要加载用户的 info.md/user.md 则推荐使用 UserPreferenceBasedLlmCaller）
- * - 使用 ChatMemory 进行统一的上下文管理，对话会持久化
+ * 业务 Agent LLM 调用封装：集成会话记忆、双层安全护栏、上下文预算裁剪、动态工具裁剪与 ReAct 循环。
+ *
  * @author YiHui
  * @date 2026/4/20
  */
@@ -52,6 +62,15 @@ public class BizAgentLlmCaller extends SimpleLlmCaller {
     protected final String systemPrompt;
     protected final ToolCallback[] tools;
 
+    @Setter
+    protected ToolAccessPolicy toolAccessPolicy;
+
+    @Setter
+    protected LuceneDynamicToolAdvisor dynamicToolAdvisor;
+
+    @Setter
+    protected ContextBudgetAdvisor contextBudgetAdvisor;
+
     public BizAgentLlmCaller(ChatMemory chatMemory,
                              IIdentityAgent identityAgent,
                              ModelProviders modelProviders,
@@ -63,10 +82,10 @@ public class BizAgentLlmCaller extends SimpleLlmCaller {
         this.tools = tools;
     }
 
+    @Override
     protected ChatClient getClient(UserConversationInfo user, Prompt prompt) {
-        // 判断message中是否包含media
         ModelConfig.ModelType model = ModelConfig.ModelType.TEXT;
-        if (prompt.getUserMessages().stream().anyMatch(m -> !CollectionUtils.isEmpty(m.getMedia()))) {
+        if (prompt != null && prompt.getUserMessages().stream().anyMatch(m -> !CollectionUtils.isEmpty(m.getMedia()))) {
             model = ModelConfig.ModelType.VISION;
         }
         String key = user.jobClawUserId() + model.name();
@@ -75,30 +94,32 @@ public class BizAgentLlmCaller extends SimpleLlmCaller {
             return chatClientMap.get(key);
         }
 
-
         var chatModel = (ChatModel) modelProviders.getModel(user.jobClawUserId(), model);
+        var reactBuilder = ReActAdvisor.builder().chatModel(chatModel);
+        if (customMiddlewares != null && !customMiddlewares.isEmpty()) {
+            reactBuilder.middlewares(customMiddlewares);
+        }
+        reactBuilder.autoInjectMiddleware();
 
-        // 使用自定义 ReActAdvisor 替代 ToolCallAdvisor，支持 Middleware 生命周期拦截
-        var reactBuilder = ReActAdvisor.builder().chatModel(chatModel).autoInjectMiddleware();
+        List<Advisor> advisors = buildBizAdvisorChain(reactBuilder.build());
+
         var builder = ChatClient.builder(chatModel)
                 .defaultOptions(
                         ToolCallingChatOptions.builder().internalToolExecutionEnabled(false).build()
                 )
-                .defaultAdvisors(
-                        reactBuilder.build(),
-                        SimpleLoggerAdvisor.builder().build(),
-                        MessageChatMemoryAdvisor.builder(chatMemory).build()
-                );
-        if (tools != null && tools.length > 0) {
-            builder.defaultToolCallbacks(tools);
+                .defaultAdvisors(advisors);
+
+        List<ToolCallback> safeTools = filterSafeCallbacks(tools);
+        if (!safeTools.isEmpty()) {
+            builder.defaultToolCallbacks(safeTools);
         }
 
-        String identity = identityAgent.buildSoulPrompt(user.jobClawUserId());
+        String identity = identityAgent != null ? identityAgent.buildSoulPrompt(user.jobClawUserId()) : null;
         Consumer<ChatClient.PromptSystemSpec> sys;
         if (StringUtils.isBlank(identity)) {
             sys = buildSystemPrompt(systemPrompt);
         } else {
-            sys = buildSystemPrompt(identity + "\n\n" + systemPrompt);
+            sys = buildSystemPrompt(systemPrompt + "\n\n" + identity);
         }
 
         if (sys != null) {
@@ -107,36 +128,102 @@ public class BizAgentLlmCaller extends SimpleLlmCaller {
         var client = builder.build();
         log.info("[{}] init BizAgentLlmCaller by register {} tools with systemPrompt len: {} for {}",
                 user.agent(),
-                tools == null ? 0 : tools.length,
+                safeTools.size(),
                 systemPrompt == null ? 0 : systemPrompt.length(),
                 user.jobClawUserId());
         chatClientMap.put(key, client);
         return client;
     }
 
+    protected List<Advisor> buildBizAdvisorChain(ReActAdvisor reactAdvisor) {
+        List<Advisor> advisors = new ArrayList<>(8);
+        InputGuardrailAdvisor inGuard = resolveInputGuardrailAdvisor();
+        if (inGuard != null) {
+            advisors.add(inGuard);
+        }
+        if (chatMemory != null) {
+            advisors.add(MessageChatMemoryAdvisor.builder(chatMemory).build());
+        }
+        ContextBudgetAdvisor budgetAdvisor = resolveContextBudgetAdvisor();
+        if (budgetAdvisor != null) {
+            advisors.add(budgetAdvisor);
+        }
+        LuceneDynamicToolAdvisor toolAdvisor = resolveDynamicToolAdvisor();
+        if (toolAdvisor != null) {
+            advisors.add(toolAdvisor);
+        }
+        OutputGuardrailAdvisor outGuard = resolveOutputGuardrailAdvisor();
+        if (outGuard != null) {
+            advisors.add(outGuard);
+        }
+        advisors.add(reactAdvisor);
+        advisors.add(SimpleLoggerAdvisor.builder().build());
+        return advisors;
+    }
+
+    protected List<ToolCallback> filterSafeCallbacks(ToolCallback[] rawTools) {
+        if (rawTools == null || rawTools.length == 0) {
+            return List.of();
+        }
+        ToolAccessPolicy policy = resolveToolAccessPolicy();
+        List<ToolCallback> list = Arrays.asList(rawTools);
+        return policy != null ? policy.filterCallbacks(list, policy.resolveCurrentRole()) : list;
+    }
+
+    protected ToolAccessPolicy resolveToolAccessPolicy() {
+        return toolAccessPolicy != null ? toolAccessPolicy : SpringUtil.getBeanOrNull(ToolAccessPolicy.class);
+    }
+
+    protected LuceneDynamicToolAdvisor resolveDynamicToolAdvisor() {
+        return dynamicToolAdvisor != null ? dynamicToolAdvisor : SpringUtil.getBeanOrNull(LuceneDynamicToolAdvisor.class);
+    }
+
+    protected ContextBudgetAdvisor resolveContextBudgetAdvisor() {
+        return contextBudgetAdvisor != null ? contextBudgetAdvisor : SpringUtil.getBeanOrNull(ContextBudgetAdvisor.class);
+    }
 
     public String call(UserConversationInfo user, ChannelReceiveMessage msg) {
         Prompt prompt = new Prompt(buildUserMessage(msg));
-        return getClient(user, prompt).prompt(prompt)
-                .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, user.genId()))
-                .toolContext(Map.of("jobClawUserId", user.jobClawUserId(),
-                        "user", user,
-                        "msg", msg))
-                .call().content();
+        FileSystemChatMemoryRepository.setCurrentQueryHint(prompt.getUserMessage());
+        try {
+            return getClient(user, prompt).prompt(prompt)
+                    .advisors(a -> {
+                        a.param(ChatMemory.CONVERSATION_ID, user.genId());
+                        attachUserParam(a, user);
+                    })
+                    .toolContext(Map.of("jobClawUserId", user.jobClawUserId(),
+                            "user", user,
+                            "msg", msg))
+                    .call().content();
+        } finally {
+            FileSystemChatMemoryRepository.clearCurrentQueryHint();
+        }
     }
 
     @Override
     public String call(UserConversationInfo user, Prompt prompt) {
-        return getClient(user, prompt).prompt(prompt)
-                .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, user.genId()))
-                .toolContext(Map.of("jobClawUserId", user.jobClawUserId(), "user", user))
-                .call().content();
+        FileSystemChatMemoryRepository.setCurrentQueryHint(prompt != null ? prompt.getUserMessage() : null);
+        try {
+            return getClient(user, prompt).prompt(prompt)
+                    .advisors(a -> {
+                        a.param(ChatMemory.CONVERSATION_ID, user.genId());
+                        attachUserParam(a, user);
+                    })
+                    .toolContext(Map.of("jobClawUserId", user.jobClawUserId(), "user", user))
+                    .call().content();
+        } finally {
+            FileSystemChatMemoryRepository.clearCurrentQueryHint();
+        }
     }
 
     public <T> Flux<T> stream(UserConversationInfo user, ChannelReceiveMessage msg, Function<ChatResponse, T> func) {
         Prompt prompt = new Prompt(buildUserMessage(msg));
+        FileSystemChatMemoryRepository.setCurrentQueryHint(prompt.getUserMessage());
         return getClient(user, prompt).prompt(prompt)
-                .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, user.genId()))
+                .advisors(a -> {
+                    a.param(ChatMemory.CONVERSATION_ID, user.genId());
+                    attachUserParam(a, user);
+                })
                 .toolContext(Map.of(
                         "jobClawUserId", user.jobClawUserId(),
                         "user", user,
@@ -144,16 +231,23 @@ public class BizAgentLlmCaller extends SimpleLlmCaller {
                 ))
                 .stream()
                 .chatResponse()
-                .map(func);
+                .map(func)
+                .doFinally(signal -> FileSystemChatMemoryRepository.clearCurrentQueryHint());
     }
 
     @Override
     public <T> Flux<T> stream(UserConversationInfo user, Prompt prompt, Function<ChatResponse, T> func) {
+        FileSystemChatMemoryRepository.setCurrentQueryHint(prompt != null ? prompt.getUserMessage() : null);
         return getClient(user, prompt).prompt(prompt)
-                .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, user.genId()))
+                .advisors(a -> {
+                    a.param(ChatMemory.CONVERSATION_ID, user.genId());
+                    attachUserParam(a, user);
+                })
                 .toolContext(Map.of("jobClawUserId", user.jobClawUserId(), "user", user))
-                .stream().chatResponse()
-                .map(func);
+                .stream()
+                .chatResponse()
+                .map(func)
+                .doFinally(signal -> FileSystemChatMemoryRepository.clearCurrentQueryHint());
     }
 
     public UserConversationInfo getUser(ToolContext toolContext) {
@@ -168,9 +262,7 @@ public class BizAgentLlmCaller extends SimpleLlmCaller {
         chatClientMap.clear();
     }
 
-
     protected UserMessage buildUserMessage(ChannelReceiveMessage message) {
-        // Add images as media
         List<Media> mediaList = new ArrayList<>();
 
         if (message.getMedias() != null) {
@@ -216,24 +308,17 @@ public class BizAgentLlmCaller extends SimpleLlmCaller {
                 : "Please analyze the attached media.";
         var msgBuilder = UserMessage.builder().text(textContent + attachmentText);
 
-        // Add media to prompt if any
         if (!mediaList.isEmpty()) {
             msgBuilder.media(mediaList);
         }
         return msgBuilder.build();
     }
 
-
-    /**
-     * Create Media object from ImageContent
-     */
     protected Media createImageMedia(ChannelReceiveMessage.MediaMsg image) {
         if (image.getData() != null && image.getData().length > 0) {
-            // Inline image data (byte array)
             MimeType mimeType = MimeType.valueOf(image.getMimeType());
             return new Media(mimeType, new ByteArrayResource(image.getData()));
         } else if (image.getFilePath() != null) {
-            // Image from file path
             Path path = image.getFilePath();
             if (path.toFile().exists()) {
                 MimeType mimeType = MimeType.valueOf(image.getMimeType());
@@ -243,9 +328,6 @@ public class BizAgentLlmCaller extends SimpleLlmCaller {
         return null;
     }
 
-    /**
-     * Create Media object from FileContent
-     */
     protected Media createFileMedia(ChannelReceiveMessage.FileMsg file) {
         if (file.getFilePath() != null) {
             Path path = file.getFilePath();

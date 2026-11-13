@@ -20,7 +20,7 @@ public enum AgentPermission {
     VIP {
         @Override
         public boolean enabled(UserRoleEnum role) {
-            return Objects.equals(role, UserRoleEnum.VIP);
+            return Objects.equals(role, UserRoleEnum.VIP) || Objects.equals(role, UserRoleEnum.ADMIN);
         }
     },
     ADMIN {

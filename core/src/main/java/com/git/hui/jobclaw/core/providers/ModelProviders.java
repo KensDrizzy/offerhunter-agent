@@ -4,7 +4,9 @@ import com.git.hui.jobclaw.core.cache.LocalCacheManager;
 import com.git.hui.jobclaw.core.configuration.event.PropertiesRefreshedEvent;
 import com.git.hui.jobclaw.core.preference.AiUserPreferenceProperties;
 import io.micrometer.common.util.StringUtils;
+import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.model.Model;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.event.EventListener;
@@ -52,8 +54,11 @@ public class ModelProviders {
      */
     private Map<String, ModelProvider> providerMap;
 
-
     private final AiUserPreferenceProperties aiUserPreferenceProperties;
+
+    @Setter
+    @Autowired(required = false)
+    private TieredModelRouter tieredModelRouter;
 
     @Async
     @EventListener
@@ -82,42 +87,65 @@ public class ModelProviders {
      * @param modelType 模型类型 (vision 或 text)
      * @return ModelInfo
      */
+    // AI-GENERATED AIDEV-NOTE: 结合 TieredModelRouter 实现免费/VIP 默认模型分级路由与熔断自动故障转移
     public Model getModel(String userId, ModelConfig.ModelType modelType) {
-        var preference = aiUserPreferenceProperties.getUserPreference(userId);
-        if (preference == null) {
-            log.info("[ModelProviders] User preference not found, use default preference");
-            preference = aiUserPreferenceProperties.getUserPreference(DEFAULT_PREFERENCE);
+        String effectiveUserId = userId == null ? DEFAULT_PREFERENCE : userId;
+        var userPref = aiUserPreferenceProperties.getUserPreference(effectiveUserId);
+        Map<String, AiUserPreferenceProperties.ProviderConfig> userProviders = userPref != null ? userPref.getProviders() : null;
+
+        String preferModel = userPref != null && userPref.getModels() != null
+                ? selectPreferenceModel(userPref.getModels(), modelType)
+                : null;
+        boolean usingGlobalDefault = StringUtils.isBlank(preferModel);
+
+        if (usingGlobalDefault) {
+            var defaultPref = aiUserPreferenceProperties.getUserPreference(DEFAULT_PREFERENCE);
+            if (defaultPref == null || defaultPref.getModels() == null) {
+                throw new RuntimeException("未配置默认模型: " + modelType);
+            }
+            String globalDefault = selectPreferenceModel(defaultPref.getModels(), modelType);
+            if (tieredModelRouter != null && !DEFAULT_PREFERENCE.equals(effectiveUserId)) {
+                preferModel = tieredModelRouter.selectDefaultModelForUser(
+                        effectiveUserId, modelType, globalDefault, listGlobalModelInfos()
+                );
+            } else {
+                preferModel = globalDefault;
+            }
+            if (userProviders == null) {
+                userProviders = defaultPref.getProviders();
+            }
         }
-        if (preference == null) {
-            throw new RuntimeException("未找到用户偏好配置: " + userId);
-        }
-        if (preference.getModels() == null && !DEFAULT_PREFERENCE.equals(userId)) {
-            log.info("[ModelProviders] User model preference not configured, use default preference");
-            return getModel(DEFAULT_PREFERENCE, modelType);
-        }
-        if (preference.getModels() == null) {
+
+        if (StringUtils.isBlank(preferModel)) {
             throw new RuntimeException("未配置默认模型: " + modelType);
         }
 
-        // 首先找到用户的偏好模型
-        var preferModel = switch (modelType) {
-            case TEXT -> preference.getModels().getText();
-            case VISION -> preference.getModels().getVision();
-            case IMAGE -> preference.getModels().getImage();
-            case VIDEO -> preference.getModels().getVideo();
-            case EMBEDDING -> preference.getModels().getEmbedding();
-            case ASR -> preference.getModels().getAsr();
-            case TTS -> preference.getModels().getTts();
-        };
+        ResolvedModel resolved = resolveModel(preferModel, userProviders, true);
+        Model rawModel = buildModel(effectiveUserId, resolved);
 
-        if (StringUtils.isBlank(preferModel) && !DEFAULT_PREFERENCE.equals(userId)) {
-            // 用户没有配置API的场景下，使用默认的全局配置替代
-            log.info("[ModelProviders] User API Key not configured, use default preference");
-            return getModel(DEFAULT_PREFERENCE, modelType);
+        if (tieredModelRouter != null
+                && rawModel instanceof ChatModel
+                && (modelType == ModelConfig.ModelType.TEXT || modelType == ModelConfig.ModelType.VISION)) {
+            return tieredModelRouter.wrapWithFailover(effectiveUserId, preferModel, modelType, this);
         }
+        return rawModel;
+    }
 
-        ResolvedModel resolved = resolveModel(preferModel, preference.getProviders(), true);
+    /**
+     * 供 TieredModelRouter 实例化具体的候选模型并同步刷新当前活跃模型信息缓存
+     */
+    Model instantiateResolvedModel(String userId, String modelSelection) {
+        var userPref = aiUserPreferenceProperties.getUserPreference(userId);
+        Map<String, AiUserPreferenceProperties.ProviderConfig> userProviders = userPref != null ? userPref.getProviders() : null;
+        ResolvedModel resolved = resolveModel(modelSelection, userProviders, true);
         return buildModel(userId, resolved);
+    }
+
+    void refreshCurrentModelInfo(String userId, String modelSelection) {
+        var userPref = aiUserPreferenceProperties.getUserPreference(userId);
+        Map<String, AiUserPreferenceProperties.ProviderConfig> userProviders = userPref != null ? userPref.getProviders() : null;
+        ResolvedModel resolved = resolveModel(modelSelection, userProviders, true);
+        cacheManager.put(CURRENT_MODEL_CACHE, userId, resolved.modelInfo());
     }
 
     /**
@@ -244,12 +272,14 @@ public class ModelProviders {
         }
         var modelInfo = modelInfoOpt.get();
 
+        String endpointPath = resolveEndpointPath(providerInfo, modelInfo.getType());
+
         ModelConfig.ModelInfo personModelInfo = ModelConfig.ModelInfo.builder()
                 .provider(provider)
                 .modelName(modelName)
                 .apiKey(providerInfo.getApiKey())
                 .baseUrl(providerInfo.getBaseUrl())
-                .path(providerInfo.getCompletionsPath())
+                .path(endpointPath)
                 .type(modelInfo.getType())
                 .multimodal(modelInfo.getMultimodal())
                 .maxTokens(modelInfo.getMaxTokens())
@@ -259,6 +289,31 @@ public class ModelProviders {
                 .build();
 
         return new ResolvedModel(providerInfo, personModelInfo);
+    }
+
+    static String resolveEndpointPath(AiUserPreferenceProperties.ProviderConfig providerInfo,
+                                      ModelConfig.ModelType modelType) {
+        if (providerInfo == null) {
+            return null;
+        }
+        if (modelType == null) {
+            return providerInfo.getCompletionsPath();
+        }
+        return switch (modelType) {
+            case EMBEDDING -> StringUtils.isNotBlank(providerInfo.getEmbeddingsPath())
+                    ? providerInfo.getEmbeddingsPath()
+                    : "/v1/embeddings";
+            case IMAGE -> StringUtils.isNotBlank(providerInfo.getImagesPath())
+                    ? providerInfo.getImagesPath()
+                    : "/v1/images/generations";
+            case TTS -> StringUtils.isNotBlank(providerInfo.getSpeechPath())
+                    ? providerInfo.getSpeechPath()
+                    : "/v1/audio/speech";
+            case ASR -> StringUtils.isNotBlank(providerInfo.getTranscriptionPath())
+                    ? providerInfo.getTranscriptionPath()
+                    : "/v1/audio/transcriptions";
+            case TEXT, VISION, VIDEO -> providerInfo.getCompletionsPath();
+        };
     }
 
     private Model buildModel(String userId, ResolvedModel resolved) {

@@ -1,27 +1,25 @@
 package com.git.hui.jobclaw.core.agent.llm;
 
 import com.git.hui.jobclaw.core.agent.IIdentityAgent;
+import com.git.hui.jobclaw.core.agent.memory.ContextBudgetAdvisor;
+import com.git.hui.jobclaw.core.agent.memory.FileSystemChatMemoryRepository;
 import com.git.hui.jobclaw.core.agent.models.UserConversationInfo;
 import com.git.hui.jobclaw.core.agent.react.ReActAdvisor;
+import com.git.hui.jobclaw.core.apis.context.UserRoleEnum;
 import com.git.hui.jobclaw.core.channel.ChannelReceiveMessage;
-import com.git.hui.jobclaw.core.configuration.ConfigurationManager;
 import com.git.hui.jobclaw.core.providers.ModelConfig;
 import com.git.hui.jobclaw.core.providers.ModelProviders;
 import com.git.hui.jobclaw.core.tasks.TaskManager;
 import com.git.hui.jobclaw.core.tools.AutoDiscoveredTool;
 import com.git.hui.jobclaw.core.tools.CheckListTool;
-import com.git.hui.jobclaw.core.tools.McpTool;
 import com.git.hui.jobclaw.core.tools.TaskTool;
-import com.git.hui.jobclaw.core.utils.SpringUtil;
+import com.git.hui.jobclaw.core.tools.ToolAccessPolicy;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
-import org.springaicommunity.agent.tools.FileSystemTools;
-import org.springaicommunity.agent.tools.ShellTools;
 import org.springaicommunity.agent.tools.SkillsTool;
 import org.springaicommunity.agent.tools.SmartWebFetchTool;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
-import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
+import org.springframework.ai.chat.client.advisor.api.Advisor;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
@@ -44,8 +42,8 @@ import java.util.Map;
 import java.util.function.Function;
 
 /**
- * 会自动注入用户偏好的LlmCaller
- * 适用于基于个人信息的推荐、对话场景
+ * 自动注入用户画像、工具安全策略、Lucene 动态工具裁剪与上下文预算工程的业务 LLM 调用器。
+ * 已彻底移除公网会话默认挂载的 ShellTools、无边界 FileSystemTools 与可注入外部进程的 McpTool。
  *
  * @author YiHui
  * @date 2026/4/9
@@ -53,7 +51,6 @@ import java.util.function.Function;
 @Slf4j
 public class UserPreferenceBasedLlmCaller extends BizAgentLlmCaller {
     private final TaskManager taskManager;
-
     private final List<AutoDiscoveredTool<?>> autoDiscoveredTools;
 
     public UserPreferenceBasedLlmCaller(ModelProviders modelProviders,
@@ -68,37 +65,50 @@ public class UserPreferenceBasedLlmCaller extends BizAgentLlmCaller {
         this.autoDiscoveredTools = autoDiscoveredTools;
     }
 
+    @Override
     public <T> Flux<T> stream(UserConversationInfo conversationInfo, ChannelReceiveMessage message, Function<ChatResponse, T> func) {
         String jobClawUserId = conversationInfo.jobClawUserId();
         Prompt prompt = buildSoulPrompt(jobClawUserId, message);
+        String profile = identityAgent != null ? identityAgent.buildSystemPrompt(jobClawUserId) : null;
+        FileSystemChatMemoryRepository.setCurrentQueryHint(prompt.getUserMessage());
         return getClient(conversationInfo, prompt).prompt(prompt)
-                .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, conversationInfo.genId()))
-                .toolContext(Map.of("jobClawUserId", jobClawUserId, "user", conversationInfo))
+                .advisors(a -> {
+                    a.param(ChatMemory.CONVERSATION_ID, conversationInfo.genId());
+                    attachUserParam(a, conversationInfo);
+                    attachContextLayers(a, profile);
+                })
+                .toolContext(Map.of("jobClawUserId", jobClawUserId, "user", conversationInfo, "msg", message))
                 .stream()
                 .chatResponse()
-                .map(func);
+                .map(func)
+                .doFinally(signal -> FileSystemChatMemoryRepository.clearCurrentQueryHint());
     }
 
+    @Override
     public String call(UserConversationInfo conversationInfo, ChannelReceiveMessage message) {
-        // Execute with conversation memory
         String jobClawUserId = conversationInfo.jobClawUserId();
         Prompt prompt = buildSoulPrompt(jobClawUserId, message);
-        return getClient(conversationInfo, prompt).prompt(prompt)
-                .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, conversationInfo.genId()))
-                .toolContext(Map.of("jobClawUserId", jobClawUserId, "user", conversationInfo))
-                .call().content();
+        String profile = identityAgent != null ? identityAgent.buildSystemPrompt(jobClawUserId) : null;
+        FileSystemChatMemoryRepository.setCurrentQueryHint(prompt.getUserMessage());
+        try {
+            return getClient(conversationInfo, prompt).prompt(prompt)
+                    .advisors(a -> {
+                        a.param(ChatMemory.CONVERSATION_ID, conversationInfo.genId());
+                        attachUserParam(a, conversationInfo);
+                        attachContextLayers(a, profile);
+                    })
+                    .toolContext(Map.of("jobClawUserId", jobClawUserId, "user", conversationInfo, "msg", message))
+                    .call()
+                    .content();
+        } finally {
+            FileSystemChatMemoryRepository.clearCurrentQueryHint();
+        }
     }
 
-
-    /**
-     * 根据用户 + 会话，获取对应的LLM客户端
-     * @param user 用户对话信息
-     * @return
-     */
+    @Override
     protected ChatClient getClient(UserConversationInfo user, Prompt prompt) {
-        // 判断message中是否包含media
         ModelConfig.ModelType model = ModelConfig.ModelType.TEXT;
-        if (prompt.getUserMessages().stream().anyMatch(m -> !CollectionUtils.isEmpty(m.getMedia()))) {
+        if (prompt != null && prompt.getUserMessages().stream().anyMatch(m -> !CollectionUtils.isEmpty(m.getMedia()))) {
             model = ModelConfig.ModelType.VISION;
         }
 
@@ -125,106 +135,123 @@ public class UserPreferenceBasedLlmCaller extends BizAgentLlmCaller {
 
     public Prompt buildSoulPrompt(String jobClawUserId, String defaultSystemPrompt, String question) {
         List<Message> messages = new ArrayList<>();
-
-        // Add system message with identity documents
-        String systemPrompt = identityAgent.buildSystemPrompt(jobClawUserId);
-        if (systemPrompt != null && !systemPrompt.isBlank()) {
-            messages.add(new SystemMessage(systemPrompt + "\n\n" + defaultSystemPrompt));
+        String profilePrompt = identityAgent != null ? identityAgent.buildSystemPrompt(jobClawUserId) : null;
+        if (StringUtils.isNotBlank(defaultSystemPrompt) && StringUtils.isNotBlank(profilePrompt)) {
+            messages.add(new SystemMessage(defaultSystemPrompt + "\n\n" + profilePrompt));
         } else if (StringUtils.isNotBlank(defaultSystemPrompt)) {
             messages.add(new SystemMessage(defaultSystemPrompt));
+        } else if (StringUtils.isNotBlank(profilePrompt)) {
+            messages.add(new SystemMessage(profilePrompt));
         }
-
-        // Add user message
         messages.add(UserMessage.builder().text(question).build());
-
         return new Prompt(messages);
     }
 
-
-    /**
-     * Build prompt with system identity documents for multi-modal message.
-     */
     public Prompt buildSoulPrompt(String jobClawUserId, ChannelReceiveMessage message) {
         // AI-GENERATED AIDEV-NOTE: 用户画像与业务职责同时注入，不能丢失 Agent 的工具使用规则。
         return buildSoulPrompt(jobClawUserId, this.systemPrompt, message);
     }
 
     public Prompt buildSoulPrompt(String jobClawUserId, String defaultSystemPrompt, ChannelReceiveMessage message) {
-        List<org.springframework.ai.chat.messages.Message> messages = new ArrayList<>();
-
-        // Add system message with identity documents
-        String systemPrompt = identityAgent.buildSystemPrompt(jobClawUserId);
-        if (systemPrompt != null && !systemPrompt.isBlank()) {
-            if (defaultSystemPrompt != null) {
-                messages.add(new SystemMessage(systemPrompt + "\n\n" + defaultSystemPrompt));
-            } else {
-                messages.add(new SystemMessage(systemPrompt));
-            }
+        List<Message> messages = new ArrayList<>();
+        String profilePrompt = identityAgent != null ? identityAgent.buildSystemPrompt(jobClawUserId) : null;
+        if (StringUtils.isNotBlank(defaultSystemPrompt) && StringUtils.isNotBlank(profilePrompt)) {
+            messages.add(new SystemMessage(defaultSystemPrompt + "\n\n" + profilePrompt));
         } else if (StringUtils.isNotBlank(defaultSystemPrompt)) {
             messages.add(new SystemMessage(defaultSystemPrompt));
+        } else if (StringUtils.isNotBlank(profilePrompt)) {
+            messages.add(new SystemMessage(profilePrompt));
         }
 
-        // Add user message with media
         if (message == null) {
             throw new IllegalArgumentException("Message cannot be null");
         }
-
         var userMessage = buildUserMessage(message);
         messages.add(userMessage);
         return new Prompt(messages);
     }
 
+    // AI-GENERATED AIDEV-NOTE: 剥离 ShellTools/FileSystemTools/McpTool，统一接入 ToolAccessPolicy 与 Lucene 动态工具发现
     private ChatClient initClient(String userId, boolean multiModal) {
         try {
-            String agentPrompt = identityAgent.buildSystemPrompt(userId);
-            var defaultSystem = buildSystemPrompt(agentPrompt);
+            var defaultSystem = buildSystemPrompt(null);
             var model = modelProviders.getModel(userId, multiModal ? ModelConfig.ModelType.VISION : ModelConfig.ModelType.TEXT);
             var chatModel = (ChatModel) model;
             var chatClientBuilder = ChatClient.builder(chatModel);
 
-            // 禁用 Spring AI 的自动工具执行，由 ReActAdvisor 自行控制 ReAct 循环
             chatClientBuilder.defaultOptions(
                     ToolCallingChatOptions.builder().internalToolExecutionEnabled(false).build()
             );
 
-            // 使用自定义 ReActAdvisor 替代 ToolCallAdvisor，支持 Middleware 生命周期拦截
-            var reactBuilder = ReActAdvisor.builder().chatModel(chatModel).autoInjectMiddleware();
+            var reactBuilder = ReActAdvisor.builder().chatModel(chatModel);
+            if (customMiddlewares != null && !customMiddlewares.isEmpty()) {
+                reactBuilder.middlewares(customMiddlewares);
+            }
+            reactBuilder.autoInjectMiddleware();
 
-            chatClientBuilder.defaultAdvisors(new SimpleLoggerAdvisor())
-                    .defaultSystem(defaultSystem)
-                    .defaultTools(
-                            CheckListTool.builder().build(),
-                            TaskTool.builder().taskManager(taskManager).build(),
-                            McpTool.builder().configurationManager(SpringUtil.getBean(ConfigurationManager.class)).build(),
-                            //Bash execution tool
-                            ShellTools.builder().build(),// built-in shell tools
-                            // Read, Write and Edit files tool // fixme 这里需要限制访问权限
-                            FileSystemTools.builder().build(),// built-in file system tools
-                            // Smart web fetch tool
-                            SmartWebFetchTool.builder(chatClientBuilder.clone().build()).build())
-                    .defaultAdvisors(
-                            reactBuilder.build(),
-                            MessageChatMemoryAdvisor.builder(chatMemory).build()
-                    );
+            List<Advisor> advisors = buildBizAdvisorChain(reactBuilder.build());
+            if (defaultSystem != null) {
+                chatClientBuilder.defaultSystem(defaultSystem);
+            }
 
-            // AI-GENERATED AIDEV-NOTE: Skills 可选；空目录不能阻止普通问答和岗位工具初始化。
-            Path skillsDirectory = skillsDir(workspace);
-            try (var files = Files.walk(skillsDirectory)) {
-                if (files.anyMatch(path -> Files.isRegularFile(path) && path.getFileName().toString().equals("SKILL.md"))) {
-                    chatClientBuilder.defaultToolCallbacks(SkillsTool.builder().addSkillsDirectory(skillsDirectory.toString()).build());
+            List<Object> safeDefaultTools = new ArrayList<>();
+            safeDefaultTools.add(CheckListTool.builder().build());
+            if (taskManager != null) {
+                safeDefaultTools.add(TaskTool.builder().taskManager(taskManager).build());
+            }
+            try {
+                safeDefaultTools.add(SmartWebFetchTool.builder(chatClientBuilder.clone().build()).build());
+            } catch (LinkageError | Exception e) {
+                log.debug("SmartWebFetchTool skipped when optional web client is absent: {}", e.getMessage());
+            }
+
+            ToolAccessPolicy policy = resolveToolAccessPolicy();
+            UserRoleEnum currentRole = policy != null ? policy.resolveCurrentRole() : UserRoleEnum.NORMAL;
+            if (autoDiscoveredTools != null && !autoDiscoveredTools.isEmpty()) {
+                for (AutoDiscoveredTool<?> discovered : autoDiscoveredTools) {
+                    if (discovered == null || discovered.tool() == null) {
+                        continue;
+                    }
+                    Object toolObj = discovered.tool();
+                    if (policy == null || policy.isToolObjectAllowed(toolObj, currentRole)) {
+                        safeDefaultTools.add(toolObj);
+                    }
                 }
             }
 
-            if (autoDiscoveredTools != null && !autoDiscoveredTools.isEmpty()) {
-                autoDiscoveredTools.forEach(autoDiscoveredTool -> chatClientBuilder.defaultTools(autoDiscoveredTool.tool()));
+            chatClientBuilder.defaultTools(safeDefaultTools.toArray())
+                    .defaultAdvisors(advisors);
+
+            // AI-GENERATED AIDEV-NOTE: Skills 可选；空目录不能阻止普通问答和岗位工具初始化。
+            if (workspace != null) {
+                try {
+                    Path skillsDirectory = skillsDir(workspace);
+                    try (var files = Files.walk(skillsDirectory)) {
+                        if (files.anyMatch(path -> Files.isRegularFile(path) && path.getFileName().toString().equals("SKILL.md"))) {
+                            chatClientBuilder.defaultToolCallbacks(SkillsTool.builder().addSkillsDirectory(skillsDirectory.toString()).build());
+                        }
+                    }
+                } catch (IOException ignored) {
+                }
             }
-            if (super.tools != null && super.tools.length > 0) {
-                chatClientBuilder.defaultToolCallbacks(tools);
+
+            List<ToolCallback> safeCallbacks = filterSafeCallbacks(super.tools);
+            if (!safeCallbacks.isEmpty()) {
+                chatClientBuilder.defaultToolCallbacks(safeCallbacks);
             }
 
             return chatClientBuilder.build();
         } catch (Exception e) {
             throw new RuntimeException(e);
+        }
+    }
+
+    private void attachContextLayers(ChatClient.AdvisorSpec spec, String userProfile) {
+        if (StringUtils.isNotBlank(this.systemPrompt)) {
+            spec.param(ContextBudgetAdvisor.CTX_ROLE_INSTRUCTIONS, this.systemPrompt);
+        }
+        if (StringUtils.isNotBlank(userProfile)) {
+            spec.param(ContextBudgetAdvisor.CTX_USER_PROFILE, userProfile);
         }
     }
 

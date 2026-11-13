@@ -146,10 +146,20 @@ public class SessionSummarizer {
 
         String body = "summary for " + messages.size() + " message!";
         String content = YamlParser.serialize(new YamlDocument(frontmatter, body));
+        Path tempFile = file.resolveSibling(file.getFileName() + ".tmp." + java.util.UUID.randomUUID());
         try {
-            Files.writeString(file, content, StandardOpenOption.CREATE,
-                    StandardOpenOption.TRUNCATE_EXISTING);
+            Files.writeString(tempFile, content, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+            try {
+                Files.move(tempFile, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException ex) {
+                Files.move(tempFile, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (IOException e) {
+            try {
+                Files.deleteIfExists(tempFile);
+            } catch (IOException ignored) {
+            }
             throw new RuntimeException("Failed to save conversation: " + conversation, e);
         }
     }
@@ -161,7 +171,7 @@ public class SessionSummarizer {
         if (Files.exists(file)) {
             try {
                 Map<String, String> existing = YamlParser.parse(Files.readString(file)).frontmatter();
-                return existing.get("createdAt");
+                return existing.get("summary");
             } catch (IOException ignored) {
             }
         }
@@ -305,6 +315,6 @@ public class SessionSummarizer {
                 summary
         );
 
-        return new UserMessage(systemPrompt);
+        return new SystemMessage(systemPrompt);
     }
 }

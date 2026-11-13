@@ -9,6 +9,7 @@ import com.git.hui.jobclaw.core.agent.models.UserConversationInfo;
 import com.git.hui.jobclaw.core.utils.FileUtils;
 import com.git.hui.jobclaw.core.utils.files.YamlDocument;
 import com.git.hui.jobclaw.core.utils.files.YamlParser;
+import com.google.common.util.concurrent.Striped;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.Message;
@@ -19,8 +20,10 @@ import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -28,9 +31,12 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.locks.Lock;
 import java.util.stream.Collectors;
 
 /**
@@ -57,6 +63,7 @@ public class FileSystemEpisodicMemory {
     private final ContextWindowProperties properties;
     private final LlmCaller llmCaller;
     private final String extractPromptTemplate;
+    private final Striped<Lock> userLocks = Striped.lock(64);
 
     public FileSystemEpisodicMemory(
             @Value("${agent.workspace:Unknown}") Resource workspaceDir,
@@ -104,18 +111,24 @@ public class FileSystemEpisodicMemory {
                     return;
                 }
 
-                // 合并到已有事实列表
-                List<EpisodicFact> existing = loadFacts(userId);
-                List<EpisodicFact> merged = mergeFacts(existing, newFacts);
+                Lock lock = userLocks.get(userId);
+                lock.lock();
+                try {
+                    // 合并到已有事实列表
+                    List<EpisodicFact> existing = loadFacts(userId);
+                    List<EpisodicFact> merged = mergeFacts(existing, newFacts);
 
-                // 限制总数
-                if (merged.size() > properties.getEpisodicMaxFacts()) {
-                    merged = merged.subList(merged.size() - properties.getEpisodicMaxFacts(), merged.size());
+                    // 限制总数
+                    if (merged.size() > properties.getEpisodicMaxFacts()) {
+                        merged = merged.subList(merged.size() - properties.getEpisodicMaxFacts(), merged.size());
+                    }
+
+                    saveFacts(userId, merged);
+                    log.info("[Episodic] Recorded {} new facts for user {} (total: {})",
+                            newFacts.size(), userId, merged.size());
+                } finally {
+                    lock.unlock();
                 }
-
-                saveFacts(userId, merged);
-                log.info("[Episodic] Recorded {} new facts for user {} (total: {})",
-                        newFacts.size(), userId, merged.size());
 
             } catch (Exception e) {
                 log.error("[Episodic] Failed to record facts for user {}", userId, e);
@@ -276,21 +289,51 @@ public class FileSystemEpisodicMemory {
     }
 
     /**
-     * 简单的关键词提取
+     * 中文二元分词 + 英文词切分，保障中文自然语言提问与结构化事实关键词高召回匹配
      */
     private Set<String> extractKeywords(String text) {
         Set<String> keywords = new HashSet<>();
-        // 提取中文连续词（2字以上）
-        String chinese = text.replaceAll("[^\\u4e00-\\u9fa5]", " ");
-        for (String word : chinese.split("\\s+")) {
-            if (word.length() >= 2) keywords.add(word);
+        if (text == null || text.isBlank()) {
+            return keywords;
         }
-        // 提取英文单词
-        String english = text.replaceAll("[\\u4e00-\\u9fa5]", " ");
+        String chinese = text.replaceAll("[^\\u4e00-\\u9fa5]", " ");
+        for (String segment : chinese.split("\\s+")) {
+            if (segment.length() == 2) {
+                keywords.add(segment);
+            } else if (segment.length() > 2) {
+                for (int i = 0; i < segment.length() - 1; i++) {
+                    keywords.add(segment.substring(i, i + 2));
+                }
+            }
+        }
+        String english = text.replaceAll("[\\u4e00-\\u9fa5]", " ").replaceAll("[^a-zA-Z0-9+#._-]", " ");
         for (String word : english.split("\\s+")) {
-            if (word.length() >= 3) keywords.add(word.toLowerCase());
+            if (word.length() >= 2) {
+                keywords.add(word.toLowerCase(Locale.ROOT));
+            }
         }
         return keywords;
+    }
+
+    /**
+     * 线程安全同步追加事实（供单测与初始化注入使用）
+     */
+    public void addFacts(String userId, List<EpisodicFact> factsToAdd) {
+        if (userId == null || factsToAdd == null || factsToAdd.isEmpty()) {
+            return;
+        }
+        Lock lock = userLocks.get(userId);
+        lock.lock();
+        try {
+            List<EpisodicFact> existing = loadFacts(userId);
+            List<EpisodicFact> merged = mergeFacts(existing, factsToAdd);
+            if (merged.size() > properties.getEpisodicMaxFacts()) {
+                merged = merged.subList(merged.size() - properties.getEpisodicMaxFacts(), merged.size());
+            }
+            saveFacts(userId, merged);
+        } finally {
+            lock.unlock();
+        }
     }
 
     // ==================== storage ====================
@@ -354,9 +397,19 @@ public class FileSystemEpisodicMemory {
         frontmatter.put("factCount", String.valueOf(facts.size()));
 
         String content = YamlParser.serialize(new YamlDocument(frontmatter, arr.toString()));
+        Path tempFile = file.resolveSibling(file.getFileName() + ".tmp." + UUID.randomUUID());
         try {
-            Files.writeString(file, content, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+            Files.writeString(tempFile, content, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+            try {
+                Files.move(tempFile, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException ex) {
+                Files.move(tempFile, file, StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (IOException e) {
+            try {
+                Files.deleteIfExists(tempFile);
+            } catch (IOException ignored) {
+            }
             log.error("[Episodic] Failed to save facts for user {}", userId, e);
         }
     }

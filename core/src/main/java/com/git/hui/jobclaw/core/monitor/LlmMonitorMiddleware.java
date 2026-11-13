@@ -5,6 +5,7 @@ import com.git.hui.jobclaw.core.agent.react.ReActMiddleware;
 import com.git.hui.jobclaw.core.cache.LocalCacheManager;
 import com.git.hui.jobclaw.core.providers.ModelConfig;
 import com.git.hui.jobclaw.core.providers.ModelProviders;
+import com.git.hui.jobclaw.core.quota.QuotaGuardMiddleware;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import lombok.extern.slf4j.Slf4j;
@@ -12,9 +13,8 @@ import org.springframework.ai.chat.client.ChatClientRequest;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatResponse;
-import org.springframework.ai.chat.prompt.ChatOptions;
-import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -29,6 +29,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 @Slf4j
+@Order(30)
 @Component
 public class LlmMonitorMiddleware implements ReActMiddleware {
 
@@ -194,15 +195,7 @@ public class LlmMonitorMiddleware implements ReActMiddleware {
     }
 
     private UserConversationInfo extractUser(ChatClientRequest request) {
-        ChatOptions options = request.prompt().getOptions();
-        if (options instanceof ToolCallingChatOptions tco) {
-            var ctx = tco.getToolContext();
-            if (ctx != null) {
-                Object user = ctx.get("user");
-                if (user instanceof UserConversationInfo u) return u;
-            }
-        }
-        return null;
+        return QuotaGuardMiddleware.extractUser(request);
     }
 
     private void safePublish(Object event) {

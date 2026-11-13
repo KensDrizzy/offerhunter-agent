@@ -53,12 +53,33 @@ public class UserConversationInfo {
     }
 
     public static UserConversationInfo parse(String conversationId) {
-        // 原始的 conversationId 是按照 jobClawUserId:channel:conversationId:group 的格式进行组装的，所以我们首先进行解析，将会话的JobClawUserId依然保存，用于用户会话的隔离
-
-        String[] parts = conversationId.split(":", 5);
-        var userConversation = new UserConversationInfo(parts[0], parts[1], parts[2], "1".equals(parts[3]));
-        userConversation.setAgent(parts[4]);
-        return userConversation;
+        if (conversationId == null || conversationId.isBlank()) {
+            return new UserConversationInfo("guest", "default", "default", false);
+        }
+        // 标准格式：jobClawUserId:channel:conversationId:group:agent
+        if (conversationId.contains(":")) {
+            String[] parts = conversationId.split(":", 5);
+            String userId = parts[0].isBlank() ? "guest" : parts[0];
+            String channel = parts.length > 1 && !parts[1].isBlank() ? parts[1] : "default";
+            String convId = parts.length > 2 && !parts[2].isBlank() ? parts[2] : conversationId;
+            boolean isGroup = parts.length > 3 && "1".equals(parts[3]);
+            var userConversation = new UserConversationInfo(userId, channel, convId, isGroup);
+            if (parts.length > 4 && !"null".equals(parts[4]) && !parts[4].isBlank()) {
+                userConversation.setAgent(parts[4]);
+            }
+            return userConversation;
+        }
+        // 兼容短横线格式（如测试或旧会话 user1-conv1）
+        int dashIdx = conversationId.indexOf('-');
+        if (dashIdx > 0 && dashIdx < conversationId.length() - 1) {
+            return new UserConversationInfo(
+                    conversationId.substring(0, dashIdx),
+                    "default",
+                    conversationId.substring(dashIdx + 1),
+                    false
+            );
+        }
+        return new UserConversationInfo("guest", "default", conversationId, false);
     }
 
     public static String generateConversationId(String jobClawUserId, String channel, String conversationId, boolean group, String agent) {

@@ -3,6 +3,7 @@ package com.git.hui.jobclaw.core;
 import com.git.hui.jobclaw.core.agent.BizAgent;
 import com.git.hui.jobclaw.core.agent.memory.ContextWindowProperties;
 import com.git.hui.jobclaw.core.agent.memory.FileSystemChatMemoryRepository;
+import com.git.hui.jobclaw.core.apis.service.IUserService;
 import com.git.hui.jobclaw.core.channel.ChannelRegistry;
 import com.git.hui.jobclaw.core.router.intent.AgentRegistry;
 import com.git.hui.jobclaw.core.router.intent.impl.DefaultAgentRegistry;
@@ -60,8 +61,9 @@ public class JobClawConfiguration {
 
 
     @Bean
-    public AgentRegistry agentRegistry(List<BizAgent> agents) {
-        AgentRegistry agentRegistry = new DefaultAgentRegistry();
+    public AgentRegistry agentRegistry(List<BizAgent> agents, ObjectProvider<IUserService> userServiceProvider) {
+        DefaultAgentRegistry agentRegistry = new DefaultAgentRegistry();
+        agentRegistry.setUserService(userServiceProvider.getIfAvailable());
         agentRegistry.registerAll(agents);
         return agentRegistry;
     }

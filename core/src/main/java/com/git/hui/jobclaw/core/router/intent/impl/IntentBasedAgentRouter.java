@@ -1,6 +1,8 @@
 package com.git.hui.jobclaw.core.router.intent.impl;
 
 import com.git.hui.jobclaw.core.agent.BizAgent;
+import com.git.hui.jobclaw.core.apis.context.ReqInfoContext;
+import com.git.hui.jobclaw.core.apis.context.UserRoleEnum;
 import com.git.hui.jobclaw.core.router.intent.AgentRegistry;
 import com.git.hui.jobclaw.core.router.intent.AgentRouter;
 import com.git.hui.jobclaw.core.router.intent.PresetAgentIntro;
@@ -38,44 +40,49 @@ public class IntentBasedAgentRouter implements AgentRouter {
     @Override
     public RouterResult route(IntentClassificationRes classification, Optional<String> currentBoundAgent) {
         PresetAgentIntro intentType = classification.intentType();
+        UserRoleEnum currentRole = resolveContextRole();
 
         // 1. 系统意图特殊处理
         if (intentType == PresetAgentIntro.HELP) {
-            // HELP不路由到具体Agent，在MsgRouter中处理
             return new RouterResult(intentType.getAgentId(), true, "系统意图: HELP");
         }
         if (intentType == PresetAgentIntro.LIST_AGENTS) {
-            // LIST_AGENTS不路由到具体Agent，在MsgRouter中处理
             return new RouterResult(intentType.getAgentId(), true, "系统意图: LIST_AGENTS");
         }
         if (intentType == PresetAgentIntro.RESET) {
-            // RESET不路由到具体Agent，在MsgRouter中处理
             return new RouterResult(intentType.getAgentId(), false, "系统意图: RESET");
         }
         if (intentType == PresetAgentIntro.SWITCH_AGENT) {
-            // SWITCH_AGENT不路由，在MsgRouter中处理
             return new RouterResult(intentType.getAgentId(), false, "系统意图: SWITCH_AGENT");
         }
 
-        // 2. 检查是否应该保持当前Agent
+        // 2. 检查是否应该保持当前Agent（需同时具备访问权限）
         if (currentBoundAgent.isPresent()) {
             String boundAgentId = currentBoundAgent.get();
+            boolean authorized = agentRegistry.getAgent(boundAgentId)
+                    .map(a -> a.permission().enabled(currentRole))
+                    .orElse(false);
 
-            // 检查绑定Agent是否仍然合适
-            if (shouldKeepAgent(boundAgentId, intentType)) {
+            if (authorized && shouldKeepAgent(boundAgentId, intentType)) {
                 log.debug("保持当前Agent: {} -> {}", boundAgentId, intentType);
                 return RouterResult.continuing(boundAgentId, "保持绑定Agent: " + boundAgentId);
             }
 
-            // 检查是否支持新意图
-            if (agentRegistry.isAgentSuitable(boundAgentId, intentType)) {
+            if (authorized && agentRegistry.isAgentSuitable(boundAgentId, intentType)) {
                 log.debug("Agent {} 支持意图 {}，继续使用", boundAgentId, intentType);
                 return RouterResult.continuing(boundAgentId, "Agent支持新意图: " + intentType);
             }
         }
 
-        // 3. 根据意图路由到Agent
-        List<BizAgent> suitableAgents = agentRegistry.getAgentsForIntent(intentType);
+        // 3. 若该意图存在专属受限Agent且当前角色未授权，直接返回该受限Agent由MsgRouter统一返回友好权限提示（不写入会话绑定）
+        Optional<BizAgent> deniedPrimary = agentRegistry.findDeniedAgentForIntent(intentType, currentRole);
+        if (deniedPrimary.isPresent()) {
+            String deniedId = deniedPrimary.get().getAgentIntro().getAgentId();
+            return new RouterResult(deniedId, false, "受限意图待权限引导: " + intentType);
+        }
+
+        // 4. 根据意图路由到当前角色有权访问的Agent
+        List<BizAgent> suitableAgents = agentRegistry.getAgentsForIntent(intentType, currentRole);
 
         if (!suitableAgents.isEmpty()) {
             BizAgent selectedAgent = suitableAgents.get(0);
@@ -88,7 +95,7 @@ public class IntentBasedAgentRouter implements AgentRouter {
                     "根据意图 " + intentType + " 路由到 " + selectedAgent.getAgentIntro());
         }
 
-        // 4. 兜底到默认Agent
+        // 5. 兜底到默认Agent
         Optional<BizAgent> defaultAgent = agentRegistry.getDefaultAgent();
         if (defaultAgent.isPresent()) {
             return new RouterResult(
@@ -97,8 +104,16 @@ public class IntentBasedAgentRouter implements AgentRouter {
                     "未找到合适Agent，使用默认");
         }
 
-        // 5. 最兜底：创建__unknown__标记，让MsgRouter处理
+        // 6. 最兜底：创建__unknown__标记，让MsgRouter处理
         return new RouterResult("__unknown__", false, "无可用Agent");
+    }
+
+    private UserRoleEnum resolveContextRole() {
+        ReqInfoContext.ReqInfo reqInfo = ReqInfoContext.getReqInfo();
+        if (reqInfo != null && reqInfo.getUser() != null && reqInfo.getUser().role() != null) {
+            return reqInfo.getUser().role();
+        }
+        return UserRoleEnum.NORMAL;
     }
 
     @Override

@@ -3,6 +3,7 @@ package com.git.hui.jobclaw.core.cli;
 import cn.hutool.core.util.NumberUtil;
 import com.git.hui.jobclaw.core.agent.BizAgent;
 import com.git.hui.jobclaw.core.agent.models.UserConversationInfo;
+import com.git.hui.jobclaw.core.apis.context.ReqInfoContext;
 import com.git.hui.jobclaw.core.apis.context.UserRoleEnum;
 import com.git.hui.jobclaw.core.apis.service.IUserService;
 import com.git.hui.jobclaw.core.channel.ChannelReceiveMessage;
@@ -58,6 +59,8 @@ public class SwitchAgentCommandHandler implements SystemCommandHandler {
                 String text = "已为您切换到 " + agentIntro.getAgentId() + "\n\n将为您提供以下支持:\n" + agentIntro.getDescription();
                 return process.apply(text);
             }
+            return process.apply("当前 Agent「" + agent.getAgentIntro().getAgentId() + "」需要更高账号权限（如 VIP 会员或管理员），暂无法切换。\n\n"
+                    + showAgentList(conversationInfo.jobClawUserId()));
         }
 
         // 无效的Agent ID，返回当前的Agent列表，让用户重新选择
@@ -65,11 +68,16 @@ public class SwitchAgentCommandHandler implements SystemCommandHandler {
     }
 
     private UserRoleEnum getUserRole(String jobClawUserId) {
-        if (NumberUtil.isNumber(jobClawUserId)) {
-            return SpringUtil.getBean(IUserService.class).getRole(jobClawUserId);
-        } else {
-            return UserRoleEnum.NORMAL;
+        ReqInfoContext.ReqInfo reqInfo = ReqInfoContext.getReqInfo();
+        if (reqInfo != null && reqInfo.getUser() != null && reqInfo.getUser().role() != null) {
+            return reqInfo.getUser().role();
         }
+        if (NumberUtil.isNumber(jobClawUserId)) {
+            IUserService userService = SpringUtil.getBeanOrNull(IUserService.class);
+            UserRoleEnum role = userService != null ? userService.getRole(jobClawUserId) : null;
+            return role != null ? role : UserRoleEnum.NORMAL;
+        }
+        return UserRoleEnum.NORMAL;
     }
 
     private String showAgentList(String jobClawUserId) {

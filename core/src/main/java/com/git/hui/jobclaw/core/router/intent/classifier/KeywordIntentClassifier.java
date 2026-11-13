@@ -7,6 +7,7 @@ import com.git.hui.jobclaw.core.router.intent.PresetAgentIntro;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -26,56 +27,90 @@ public class KeywordIntentClassifier implements IntentClassifier {
 
     private final SystemCommandDispatcher commandDispatcher;
 
-    // 意图类型 -> 关键词列表（按优先级排序）
-    // AIDEV-NOTE: 可配置化，后续抽到配置文件中
-    private static final Map<PresetAgentIntro, List<KeywordEntry>> KEYWORDS = Map.of(
-            PresetAgentIntro.COLLECT, List.of(
-                    new KeywordEntry("投递", 1.0),
-                    new KeywordEntry("投简历", 1.0),
-                    new KeywordEntry("岗位信息", 0.9),
-                    new KeywordEntry("面试", 0.7),
-                    new KeywordEntry("校招", 0.6),
-                    new KeywordEntry("社招", 0.6),
-                    new KeywordEntry("秋招", 0.6),
-                    new KeywordEntry("春招", 0.6),
-                    new KeywordEntry("实习", 0.5)
-            ),
-            PresetAgentIntro.RECOMMEND, List.of(
-                    new KeywordEntry("推荐", 1.0),
-                    new KeywordEntry("帮我看看", 0.9),
-                    new KeywordEntry("有什么岗位", 0.8),
-                    new KeywordEntry("有什么工作", 0.8),
-                    new KeywordEntry("求推荐", 1.0),
-                    new KeywordEntry("工作推荐", 1.0)
-            ),
-            PresetAgentIntro.SUBSCRIBE, List.of(
-                    new KeywordEntry("订阅", 1.0),
-                    new KeywordEntry("通知", 0.8),
-                    new KeywordEntry("提醒", 0.8),
-                    new KeywordEntry("推送", 0.7),
-                    new KeywordEntry("上新", 0.6)
-            ),
-            PresetAgentIntro.QUERY, List.of(
-                    new KeywordEntry("查询", 1.0),
-                    new KeywordEntry("查看", 0.8),
-                    new KeywordEntry("状态", 0.7),
-                    new KeywordEntry("进度", 0.7),
-                    new KeywordEntry("投递记录", 1.0),
-                    new KeywordEntry("面试状态", 1.0)
-            ),
-            PresetAgentIntro.PROFILE, List.of(
-                    new KeywordEntry("偏好", 1.0),
-                    new KeywordEntry("设置", 0.8),
-                    new KeywordEntry("信息", 0.6),
-                    new KeywordEntry("修改", 0.7),
-                    new KeywordEntry("更新", 0.7)
-            )
-    );
+    // 意图类型 -> 关键词列表（使用固定顺序 LinkedHashMap 保障同分裁决确定性）
+    private static final Map<PresetAgentIntro, List<KeywordEntry>> KEYWORDS;
+
+    static {
+        Map<PresetAgentIntro, List<KeywordEntry>> map = new LinkedHashMap<>();
+        map.put(PresetAgentIntro.MOCK_INTERVIEW, List.of(
+                new KeywordEntry("模拟面试", 1.0),
+                new KeywordEntry("面试追问", 1.0),
+                new KeywordEntry("技术面模拟", 1.0),
+                new KeywordEntry("压力面", 0.95),
+                new KeywordEntry("面我", 0.95),
+                new KeywordEntry("当面试官", 0.95),
+                new KeywordEntry("八股抽查", 0.9)
+        ));
+        map.put(PresetAgentIntro.JOB_MATCH, List.of(
+                new KeywordEntry("人岗匹配", 1.0),
+                new KeywordEntry("匹配度", 1.0),
+                new KeywordEntry("差距诊断", 1.0),
+                new KeywordEntry("匹配评分", 1.0),
+                new KeywordEntry("简历诊断", 0.95),
+                new KeywordEntry("差距分析", 0.95),
+                new KeywordEntry("简历匹配", 0.95),
+                new KeywordEntry("适合投这个", 0.95)
+        ));
+        map.put(PresetAgentIntro.COLLECT, List.of(
+                new KeywordEntry("爬取", 1.0),
+                new KeywordEntry("抓取", 1.0),
+                new KeywordEntry("提取职位", 1.0),
+                new KeywordEntry("录入岗位", 1.0),
+                new KeywordEntry("采集岗位", 1.0),
+                new KeywordEntry("解析招聘", 0.95),
+                new KeywordEntry("录入招聘", 0.95),
+                new KeywordEntry("岗位信息", 0.85)
+        ));
+        map.put(PresetAgentIntro.RECOMMEND, List.of(
+                new KeywordEntry("求推荐", 1.0),
+                new KeywordEntry("工作推荐", 1.0),
+                new KeywordEntry("岗位推荐", 1.0),
+                new KeywordEntry("职位推荐", 1.0),
+                new KeywordEntry("推荐", 0.95),
+                new KeywordEntry("适合我的职位", 0.95),
+                new KeywordEntry("适合我的岗位", 0.95),
+                new KeywordEntry("帮我找", 0.9),
+                new KeywordEntry("帮我看看", 0.85),
+                new KeywordEntry("有什么岗位", 0.85),
+                new KeywordEntry("有什么工作", 0.85)
+        ));
+        map.put(PresetAgentIntro.SUBSCRIBE, List.of(
+                new KeywordEntry("订阅", 1.0),
+                new KeywordEntry("定时推送", 1.0),
+                new KeywordEntry("每天推送", 0.95),
+                new KeywordEntry("上新提醒", 0.95),
+                new KeywordEntry("通知", 0.8),
+                new KeywordEntry("提醒", 0.8),
+                new KeywordEntry("推送", 0.75)
+        ));
+        map.put(PresetAgentIntro.QUERY, List.of(
+                new KeywordEntry("投递记录", 1.0),
+                new KeywordEntry("面试状态", 1.0),
+                new KeywordEntry("投递进度", 1.0),
+                new KeywordEntry("面试进度", 1.0),
+                new KeywordEntry("查询", 0.9),
+                new KeywordEntry("查看进度", 0.9),
+                new KeywordEntry("进度", 0.75),
+                new KeywordEntry("状态", 0.7)
+        ));
+        map.put(PresetAgentIntro.PROFILE, List.of(
+                new KeywordEntry("个人画像", 1.0),
+                new KeywordEntry("求职偏好", 1.0),
+                new KeywordEntry("修改偏好", 0.95),
+                new KeywordEntry("偏好", 0.9),
+                new KeywordEntry("修改信息", 0.85),
+                new KeywordEntry("更新画像", 0.95),
+                new KeywordEntry("设置", 0.75)
+        ));
+        KEYWORDS = Map.copyOf(map);
+    }
 
     // 命令词映射
     private static final Map<String, PresetAgentIntro> COMMANDS = Map.of(
             "/collect", PresetAgentIntro.COLLECT,
             "/recommend", PresetAgentIntro.RECOMMEND,
+            "/match", PresetAgentIntro.JOB_MATCH,
+            "/interview", PresetAgentIntro.MOCK_INTERVIEW,
             "/subscribe", PresetAgentIntro.SUBSCRIBE,
             "/query", PresetAgentIntro.QUERY,
             "/profile", PresetAgentIntro.PROFILE

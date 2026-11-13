@@ -44,6 +44,12 @@ public final class GuardrailContext {
         return holder;
     }
 
+    public static void bind(WhitelistHolder holder) {
+        if (holder != null) {
+            HOLDER.set(holder);
+        }
+    }
+
     public static void clear() {
         HOLDER.remove();
     }

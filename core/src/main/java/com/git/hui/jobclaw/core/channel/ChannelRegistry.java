@@ -54,4 +54,24 @@ public class ChannelRegistry {
         String key = jobClawUserId + ":" + channelName;
         return channelResponseAdapters.get(key);
     }
+
+    /**
+     * 查询指定用户已建立心跳适配器的可用推送通道列表（用于后台任务主通道失败时自动回退备用通道）
+     */
+    public java.util.List<String> getAvailableChannelsForUser(String jobClawUserId) {
+        if (StringUtils.isBlank(jobClawUserId)) {
+            return java.util.List.of();
+        }
+        String prefix = jobClawUserId + ":";
+        java.util.List<String> result = new java.util.ArrayList<>();
+        for (String key : channelResponseAdapters.keySet()) {
+            if (key.startsWith(prefix) && key.length() > prefix.length()) {
+                String ch = key.substring(prefix.length());
+                if (channels.containsKey(ch)) {
+                    result.add(ch);
+                }
+            }
+        }
+        return result;
+    }
 }

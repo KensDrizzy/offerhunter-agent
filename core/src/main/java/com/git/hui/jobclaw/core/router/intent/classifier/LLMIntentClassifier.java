@@ -64,10 +64,16 @@ public class LLMIntentClassifier implements IntentClassifier {
         }
 
         try {
-            List<BizAgent> list = SpringUtil.getBean(AgentRegistry.class).getAllAgents(userConversationInfo.jobClawUserId());
+            AgentRegistry registry = SpringUtil.getBeanOrNull(AgentRegistry.class);
+            List<BizAgent> list = registry != null
+                    ? registry.getAllAgents(userConversationInfo.jobClawUserId())
+                    : List.of();
             StringBuilder sb = new StringBuilder();
             for (BizAgent agent : list) {
-                sb.append("- ").append(agent.getAgentIntro().getAgentId()).append(": ").append(agent.getAgentIntro().getIntro()).append("\n");
+                PresetAgentIntro introEnum = agent.getAgentIntro() instanceof PresetAgentIntro p
+                        ? p : PresetAgentIntro.fromAgentId(agent.getAgentIntro().getAgentId());
+                String enumName = introEnum != PresetAgentIntro.UNKNOWN ? introEnum.name() : agent.getAgentIntro().getAgentId();
+                sb.append("- ").append(enumName).append(": ").append(agent.getAgentIntro().getIntro()).append("\n");
             }
             String prompt = PROMPT_TEMPLATE.replace("{{BizAgent}}", sb).replace("{{message}}", message);
 

@@ -1,5 +1,10 @@
 package com.git.hui.jobclaw.core.agent.react;
 
+import com.git.hui.jobclaw.core.agent.models.UserConversationInfo;
+import com.git.hui.jobclaw.core.bizexception.BizException;
+import com.git.hui.jobclaw.core.guardrails.GuardrailContext;
+import com.git.hui.jobclaw.core.monitor.GenAiTracingSupport;
+import com.git.hui.jobclaw.core.quota.QuotaGuardMiddleware;
 import com.git.hui.jobclaw.core.utils.SpringUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClientMessageAggregator;
@@ -20,6 +25,7 @@ import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.tool.ToolCallback;
+import org.springframework.core.annotation.AnnotationAwareOrderComparator;
 import org.springframework.util.CollectionUtils;
 import reactor.core.publisher.Flux;
 import reactor.core.scheduler.Schedulers;
@@ -29,6 +35,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -55,12 +62,16 @@ public class ReActAdvisor implements CallAdvisor, StreamAdvisor {
 
     private final ChatModel chatModel;
     private final List<ReActMiddleware> middlewares;
+    private final GenAiTracingSupport tracingSupport;
     private final int maxIterations;
     private final int order;
 
     private ReActAdvisor(Builder builder) {
         this.chatModel = builder.chatModel;
-        this.middlewares = builder.middlewares;
+        List<ReActMiddleware> ordered = new ArrayList<>(builder.middlewares);
+        AnnotationAwareOrderComparator.sort(ordered);
+        this.middlewares = ordered;
+        this.tracingSupport = builder.tracingSupport;
         this.maxIterations = builder.maxIterations;
         this.order = builder.order;
     }
@@ -71,25 +82,31 @@ public class ReActAdvisor implements CallAdvisor, StreamAdvisor {
     public ChatClientResponse adviseCall(ChatClientRequest request, CallAdvisorChain chain) {
         log.debug("[ReAct] adviseCall start, maxIterations={}", maxIterations);
         String chatId = "S-" + UUID.randomUUID();
+        AtomicBoolean terminated = new AtomicBoolean(false);
+        GuardrailContext.currentOrInit();
 
         // 在第一次推理前通知中间件（确保 setContext 和 beforeReasoning 覆盖首次调用）
         List<Message> initialMessages = new ArrayList<>(request.prompt().getInstructions());
-        notifySetContext(request, chatId);
-        notifyBeforeReasoning(initialMessages, 0, chatId);
+        notifySetContext(request, chatId, terminated);
+        notifyBeforeReasoning(initialMessages, 0, chatId, terminated);
 
         // 第一次推理走 Advisor Chain（保留 Memory 等前置效果）
         ChatClientResponse firstResponse;
         try {
             firstResponse = chain.nextCall(request);
         } catch (RuntimeException e) {
-            notifyError(e, 0, chatId);
+            if (terminated.compareAndSet(false, true)) {
+                notifyError(e, 0, chatId);
+            }
             throw e;
         }
         ChatResponse chatResponse = firstResponse.chatResponse();
 
         if (chatResponse == null || chatResponse.getResult() == null) {
             notifyAfterReasoning(chatResponse, 0, chatId);
-            notifyComplete(1, null, chatId);
+            if (terminated.compareAndSet(false, true)) {
+                notifyComplete(1, null, chatId);
+            }
             return firstResponse;
         }
 
@@ -99,23 +116,30 @@ public class ReActAdvisor implements CallAdvisor, StreamAdvisor {
 
         // 无工具调用 → 直接返回
         if (toolCalls == null || toolCalls.isEmpty()) {
-            notifyComplete(1, output.getText(), chatId);
+            if (terminated.compareAndSet(false, true)) {
+                notifyComplete(1, output.getText(), chatId);
+            }
             return firstResponse;
         }
 
         // 进入 ReAct 循环
         List<Message> messages = new ArrayList<>(request.prompt().getInstructions());
         messages.add(output);
-        ReactLoopResult loopResult = runReactLoop(messages, toolCalls, request, 1, chatId);
+        ReactLoopResult loopResult = runReactLoop(messages, toolCalls, request, 1, chatId, terminated);
         if (loopResult != null && loopResult.finalResponse != null) {
-            notifyComplete(loopResult.iterations(),
-                    loopResult.finalResponse.chatResponse().getResult().getOutput().getText(),
-                    chatId);
+            if (terminated.compareAndSet(false, true)) {
+                notifyComplete(loopResult.iterations(),
+                        loopResult.finalResponse.chatResponse().getResult().getOutput().getText(),
+                        chatId);
+            }
             return firstResponse.mutate()
                     .chatResponse(loopResult.finalResponse.chatResponse())
                     .build();
         }
 
+        if (terminated.compareAndSet(false, true)) {
+            notifyComplete(maxIterations, output.getText(), chatId);
+        }
         log.warn("[ReAct] Max iterations ({}) reached", maxIterations);
         return firstResponse;
     }
@@ -128,19 +152,20 @@ public class ReActAdvisor implements CallAdvisor, StreamAdvisor {
     private ReactLoopResult runReactLoop(List<Message> messages,
                                          List<AssistantMessage.ToolCall> toolCalls,
                                          ChatClientRequest request,
-                                         int startIter, String chatId) {
+                                         int startIter, String chatId,
+                                         AtomicBoolean terminated) {
         List<ToolResponseMessage> allToolResponses = new ArrayList<>();
 
         for (int iter = startIter; iter < maxIterations; iter++) {
             // ---- Acting: 执行工具 ----
-            ToolResponseMessage toolResponses = executeTools(toolCalls, request, iter, chatId);
+            ToolResponseMessage toolResponses = executeTools(toolCalls, request, iter, chatId, terminated);
             if (toolResponses == null) return null;
             allToolResponses.add(toolResponses);
             messages.add(toolResponses);
 
             // ---- Reasoning: 再次推理 ----
-            notifyBeforeReasoning(messages, iter, chatId);
-            ChatResponse nextResponse = callModelDirect(messages, request, chatId);
+            notifyBeforeReasoning(messages, iter, chatId, terminated);
+            ChatResponse nextResponse = callModelDirect(messages, request, chatId, terminated);
             if (nextResponse == null || nextResponse.getResult() == null) return null;
 
             AssistantMessage output = nextResponse.getResult().getOutput();
@@ -167,12 +192,26 @@ public class ReActAdvisor implements CallAdvisor, StreamAdvisor {
     public Flux<ChatClientResponse> adviseStream(ChatClientRequest request, StreamAdvisorChain chain) {
         log.debug("[ReAct] adviseStream start, maxIterations={}", maxIterations);
         String chatId = "A-" + UUID.randomUUID();
+        AtomicBoolean terminated = new AtomicBoolean(false);
+        GuardrailContext.currentOrInit();
 
         List<Message> initialMessages = new ArrayList<>(request.prompt().getInstructions());
-        notifySetContext(request, chatId);
-        notifyBeforeReasoning(initialMessages, 0, chatId);
+        notifySetContext(request, chatId, terminated);
+        notifyBeforeReasoning(initialMessages, 0, chatId, terminated);
 
-        return streamWithReAct(request, chain, initialMessages, 0, chatId);
+        // AI-GENERATED AIDEV-NOTE: 流式异常或取消时触发 onError 释放预占算力配额，terminated 保证幂等
+        return streamWithReAct(request, chain, initialMessages, 0, chatId, terminated)
+                .doOnError(err -> {
+                    if (terminated.compareAndSet(false, true)) {
+                        Exception ex = err instanceof Exception e ? e : new RuntimeException(err);
+                        notifyError(ex, 0, chatId);
+                    }
+                })
+                .doOnCancel(() -> {
+                    if (terminated.compareAndSet(false, true)) {
+                        notifyError(new RuntimeException("stream_cancelled"), 0, chatId);
+                    }
+                });
     }
 
     // ==================== 非阻塞流式 ReAct 核心 ====================
@@ -186,7 +225,8 @@ public class ReActAdvisor implements CallAdvisor, StreamAdvisor {
             StreamAdvisorChain chain,
             List<Message> messages,
             int iteration,
-            String chatId) {
+            String chatId,
+            AtomicBoolean terminated) {
 
         Flux<ChatClientResponse> responseFlux;
         if (iteration == 0) {
@@ -196,15 +236,17 @@ public class ReActAdvisor implements CallAdvisor, StreamAdvisor {
         }
 
         AtomicReference<ChatClientResponse> aggregatedRef = new AtomicReference<>();
+        GuardrailContext.WhitelistHolder guardrailHolder = GuardrailContext.currentOrInit();
 
         return responseFlux
                 .publish(shared -> {
                     ChatClientMessageAggregator aggregator = new ChatClientMessageAggregator();
                     Flux<ChatClientResponse> streamingBranch = aggregator.aggregateChatClientResponse(
                             shared, aggregatedRef::set);
-                    Flux<ChatClientResponse> recursionBranch = Flux.defer(() ->
-                            handleAggregatedResponse(aggregatedRef.get(), request, chain, messages, iteration, chatId)
-                    ).subscribeOn(Schedulers.boundedElastic());
+                    Flux<ChatClientResponse> recursionBranch = Flux.defer(() -> {
+                        GuardrailContext.bind(guardrailHolder);
+                        return handleAggregatedResponse(aggregatedRef.get(), request, chain, messages, iteration, chatId, terminated);
+                    }).subscribeOn(Schedulers.boundedElastic());
                     return streamingBranch.concatWith(recursionBranch);
                 });
     }
@@ -218,11 +260,14 @@ public class ReActAdvisor implements CallAdvisor, StreamAdvisor {
             StreamAdvisorChain chain,
             List<Message> messages,
             int iteration,
-            String chatId) {
+            String chatId,
+            AtomicBoolean terminated) {
 
         if (aggregated == null || aggregated.chatResponse() == null || aggregated.chatResponse().getResult() == null) {
             notifyAfterReasoning(null, iteration, chatId);
-            notifyComplete(iteration + 1, null, chatId);
+            if (terminated.compareAndSet(false, true)) {
+                notifyComplete(iteration + 1, null, chatId);
+            }
             return Flux.empty();
         }
 
@@ -234,7 +279,9 @@ public class ReActAdvisor implements CallAdvisor, StreamAdvisor {
 
         // 无工具调用 → 完成
         if (toolCalls == null || toolCalls.isEmpty()) {
-            notifyComplete(iteration + 1, output.getText(), chatId);
+            if (terminated.compareAndSet(false, true)) {
+                notifyComplete(iteration + 1, output.getText(), chatId);
+            }
             return Flux.empty();
         }
 
@@ -242,12 +289,14 @@ public class ReActAdvisor implements CallAdvisor, StreamAdvisor {
         int nextIter = iteration + 1;
         if (nextIter >= maxIterations) {
             log.warn("[ReAct] Max iterations ({}) reached at iteration {}", maxIterations, iteration);
-            notifyComplete(nextIter, output.getText(), chatId);
+            if (terminated.compareAndSet(false, true)) {
+                notifyComplete(nextIter, output.getText(), chatId);
+            }
             return Flux.empty();
         }
 
         // 执行工具
-        ToolResponseMessage toolResponses = executeTools(toolCalls, request, iteration, chatId);
+        ToolResponseMessage toolResponses = executeTools(toolCalls, request, iteration, chatId, terminated);
         if (toolResponses == null) {
             return Flux.empty();
         }
@@ -260,10 +309,10 @@ public class ReActAdvisor implements CallAdvisor, StreamAdvisor {
         nextMessages.add(output);
         nextMessages.add(toolResponses);
 
-        notifyBeforeReasoning(nextMessages, nextIter, chatId);
+        notifyBeforeReasoning(nextMessages, nextIter, chatId, terminated);
 
         // 递归进入下一次流式推理
-        Flux<ChatClientResponse> nextFlux = streamWithReAct(request, chain, nextMessages, nextIter, chatId);
+        Flux<ChatClientResponse> nextFlux = streamWithReAct(request, chain, nextMessages, nextIter, chatId, terminated);
         return Flux.just(toolResultResp).concatWith(nextFlux);
     }
 
@@ -278,9 +327,12 @@ public class ReActAdvisor implements CallAdvisor, StreamAdvisor {
 
         ChatOptions options = request.prompt().getOptions();
         ToolCallback[] toolArray = resolveToolCallbacks(request);
+        Map<String, Object> toolCtx = options instanceof ToolCallingChatOptions tco && tco.getToolContext() != null
+                ? tco.getToolContext() : Map.of();
         ChatOptions directOptions = ToolCallingChatOptions.builder()
                 .internalToolExecutionEnabled(false)
                 .toolCallbacks(toolArray)
+                .toolContext(toolCtx)
                 .build();
         Prompt prompt = new Prompt(messages, directOptions);
         return chatModel.stream(prompt)
@@ -342,14 +394,17 @@ public class ReActAdvisor implements CallAdvisor, StreamAdvisor {
      */
     private ToolResponseMessage executeTools(List<AssistantMessage.ToolCall> toolCalls,
                                              ChatClientRequest request,
-                                             int iter, String chatId) {
+                                             int iter, String chatId,
+                                             AtomicBoolean terminated) {
         notifyBeforeActing(toolCalls, iter, chatId);
         log.info("[ReAct] Iteration {}: executing {} tool(s)", iter, toolCalls.size());
 
         try {
             ToolCallback[] callbacks = resolveToolCallbacks(request);
             // 参照 DefaultToolCallingManager.buildToolContext()，从 ChatOptions 构建 ToolContext
-            ToolContext toolContext = buildToolContext(request.prompt());
+            ToolContext toolContext = buildToolContext(request);
+            UserConversationInfo user = QuotaGuardMiddleware.extractUser(request);
+            String agentName = user != null && user.agent() != null ? user.agent() : "core_call";
             List<ToolResponseMessage.ToolResponse> responses = new ArrayList<>();
 
             for (var toolCall : toolCalls) {
@@ -368,8 +423,10 @@ public class ReActAdvisor implements CallAdvisor, StreamAdvisor {
                 }
 
                 try {
-                    // 始终传入 ToolContext，与 DefaultToolCallingManager 保持一致
-                    String result = callback.call(toolArgs, toolContext);
+                    // 始终传入 ToolContext 并通过 GenAiTracingSupport 埋入 gen_ai.tool.execute Span
+                    String result = tracingSupport != null
+                            ? tracingSupport.observeToolExecution(toolName, agentName, () -> callback.call(toolArgs, toolContext))
+                            : callback.call(toolArgs, toolContext);
                     log.info("[ReAct] Tool '{}' returned {} chars", toolName, result != null ? result.length() : 0);
                     responses.add(new ToolResponseMessage.ToolResponse(toolCallId, toolName,
                             result != null ? result : "(empty)"));
@@ -389,7 +446,9 @@ public class ReActAdvisor implements CallAdvisor, StreamAdvisor {
 
         } catch (Exception e) {
             log.error("[ReAct] Tool execution failed at iteration {}", iter, e);
-            notifyError(e, iter, chatId);
+            if (terminated.compareAndSet(false, true)) {
+                notifyError(e, iter, chatId);
+            }
             return null;
         }
     }
@@ -407,22 +466,28 @@ public class ReActAdvisor implements CallAdvisor, StreamAdvisor {
     }
 
     /**
-     * 构建 ToolContext，参照 DefaultToolCallingManager.buildToolContext() 实现。
-     * <p>
-     * 从 Prompt 的 ChatOptions 中提取 ToolCallingChatOptions.getToolContext()，
-     * 将其封装为 ToolContext 对象传入工具调用，确保工具可以访问上下文数据。
-     *
-     * @param prompt 当前请求的 Prompt
-     * @return ToolContext 实例（即使为空 Map 也会返回有效的 ToolContext）
+     * 构建可变 ToolContext，合并 ToolCallingChatOptions.getToolContext() 与 GuardrailContext 白名单集合
      */
-    private ToolContext buildToolContext(Prompt prompt) {
-        Map<String, Object> toolContextMap = Map.of();
-        ChatOptions options = prompt.getOptions();
+    private ToolContext buildToolContext(ChatClientRequest request) {
+        Map<String, Object> toolContextMap = new HashMap<>();
+        ChatOptions options = request.prompt().getOptions();
         if (options instanceof ToolCallingChatOptions toolCallingChatOptions) {
             if (!CollectionUtils.isEmpty(toolCallingChatOptions.getToolContext())) {
-                toolContextMap = new HashMap<>(toolCallingChatOptions.getToolContext());
+                toolContextMap.putAll(toolCallingChatOptions.getToolContext());
             }
         }
+        Map<String, Object> advisorCtx = request.context();
+        if (advisorCtx != null) {
+            if (advisorCtx.containsKey(GuardrailContext.CTX_KEY_ALLOWED_OC_IDS)) {
+                toolContextMap.put(GuardrailContext.CTX_KEY_ALLOWED_OC_IDS,
+                        advisorCtx.get(GuardrailContext.CTX_KEY_ALLOWED_OC_IDS));
+            }
+            if (advisorCtx.containsKey(GuardrailContext.CTX_KEY_ALLOWED_URLS)) {
+                toolContextMap.put(GuardrailContext.CTX_KEY_ALLOWED_URLS,
+                        advisorCtx.get(GuardrailContext.CTX_KEY_ALLOWED_URLS));
+            }
+        }
+        GuardrailContext.initContextMap(toolContextMap);
         return new ToolContext(toolContextMap);
     }
 
@@ -444,41 +509,57 @@ public class ReActAdvisor implements CallAdvisor, StreamAdvisor {
      * 直接调用 ChatModel（不经过 Advisor Chain）
      * 用于 ReAct 循环中的后续推理，避免重复触发 Memory 等 Advisor
      */
-    private ChatResponse callModelDirect(List<Message> messages, ChatClientRequest request, String chatId) {
+    private ChatResponse callModelDirect(List<Message> messages, ChatClientRequest request, String chatId,
+                                         AtomicBoolean terminated) {
         try {
             ChatOptions options = request.prompt().getOptions();
             // 确保禁用自动工具执行
             ToolCallback[] toolArray = resolveToolCallbacks(request);
+            Map<String, Object> toolCtx = options instanceof ToolCallingChatOptions tco && tco.getToolContext() != null
+                    ? tco.getToolContext() : Map.of();
             ChatOptions directOptions = ToolCallingChatOptions.builder()
                     .internalToolExecutionEnabled(false)
                     .toolCallbacks(toolArray)
+                    .toolContext(toolCtx)
                     .build();
 
             Prompt prompt = new Prompt(messages, directOptions);
             return chatModel.call(prompt);
         } catch (Exception e) {
             log.error("[ReAct] Direct model call failed", e);
-            notifyError(e, -1, chatId);
+            if (terminated.compareAndSet(false, true)) {
+                notifyError(e, -1, chatId);
+            }
             return null;
         }
     }
 
     // ==================== Middleware 通知 ====================
 
-    private void notifySetContext(ChatClientRequest request, String chatId) {
+    private void notifySetContext(ChatClientRequest request, String chatId, AtomicBoolean terminated) {
         for (var mw : middlewares) {
             try {
                 mw.setContext(request, chatId);
+            } catch (BizException e) {
+                if (terminated.compareAndSet(false, true)) {
+                    notifyError(e, 0, chatId);
+                }
+                throw e;
             } catch (Exception e) {
                 log.warn("Middleware setContext error", e);
             }
         }
     }
 
-    private void notifyBeforeReasoning(List<Message> messages, int iter, String chatId) {
+    private void notifyBeforeReasoning(List<Message> messages, int iter, String chatId, AtomicBoolean terminated) {
         for (var mw : middlewares) {
             try {
                 mw.beforeReasoning(messages, iter, chatId);
+            } catch (BizException e) {
+                if (terminated.compareAndSet(false, true)) {
+                    notifyError(e, iter, chatId);
+                }
+                throw e;
             } catch (Exception e) {
                 log.warn("Middleware error", e);
             }
@@ -556,6 +637,7 @@ public class ReActAdvisor implements CallAdvisor, StreamAdvisor {
     public static final class Builder {
         private ChatModel chatModel;
         private List<ReActMiddleware> middlewares = new ArrayList<>();
+        private GenAiTracingSupport tracingSupport;
         private int maxIterations = 10;
         private int order = 100; // 高于 ToolCallAdvisor 的默认优先级
 
@@ -565,12 +647,19 @@ public class ReActAdvisor implements CallAdvisor, StreamAdvisor {
         }
 
         public Builder addMiddleware(ReActMiddleware middleware) {
-            this.middlewares.add(middleware);
+            if (middleware != null && !this.middlewares.contains(middleware)) {
+                this.middlewares.add(middleware);
+            }
             return this;
         }
 
         public Builder middlewares(List<ReActMiddleware> middlewares) {
-            this.middlewares = new ArrayList<>(middlewares);
+            this.middlewares = middlewares == null ? new ArrayList<>() : new ArrayList<>(middlewares);
+            return this;
+        }
+
+        public Builder tracingSupport(GenAiTracingSupport tracingSupport) {
+            this.tracingSupport = tracingSupport;
             return this;
         }
 
@@ -596,8 +685,14 @@ public class ReActAdvisor implements CallAdvisor, StreamAdvisor {
 
         public Builder autoInjectMiddleware() {
             try {
-                var middlewareBeans = SpringUtil.getContext().getBeansOfType(ReActMiddleware.class);
-                middlewareBeans.values().forEach(this::addMiddleware);
+                if (this.tracingSupport == null) {
+                    this.tracingSupport = SpringUtil.getBeanOrNull(GenAiTracingSupport.class);
+                }
+                var ctx = SpringUtil.getContext();
+                if (ctx != null) {
+                    var middlewareBeans = ctx.getBeansOfType(ReActMiddleware.class);
+                    middlewareBeans.values().forEach(this::addMiddleware);
+                }
             } catch (Exception e) {
                 log.debug("No ReActMiddleware beans found", e);
             }

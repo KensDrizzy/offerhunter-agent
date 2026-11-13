@@ -2,11 +2,13 @@ package com.git.hui.jobclaw.core.router.intent.impl;
 
 import cn.hutool.core.util.NumberUtil;
 import com.git.hui.jobclaw.core.agent.BizAgent;
+import com.git.hui.jobclaw.core.apis.context.ReqInfoContext;
 import com.git.hui.jobclaw.core.apis.context.UserRoleEnum;
 import com.git.hui.jobclaw.core.apis.service.IUserService;
 import com.git.hui.jobclaw.core.router.intent.AgentRegistry;
 import com.git.hui.jobclaw.core.router.intent.PresetAgentIntro;
 import com.git.hui.jobclaw.core.utils.SpringUtil;
+import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.Comparator;
@@ -31,6 +33,8 @@ public class DefaultAgentRegistry implements AgentRegistry {
 
     private final Map<String, BizAgent> agents = new ConcurrentHashMap<>();
     private BizAgent defaultAgent;
+    @Setter
+    private IUserService userService;
 
     // 意图类型 -> Agent ID列表（按优先级）
     // AIDEV-NOTE: 可配置化
@@ -85,25 +89,52 @@ public class DefaultAgentRegistry implements AgentRegistry {
         return Optional.empty();
     }
 
+    // AI-GENERATED AIDEV-NOTE: 意图路由阶段强制校验 AgentPermission，防止普通用户越权获取受限 Agent
     @Override
     public List<BizAgent> getAgentsForIntent(PresetAgentIntro intentType) {
+        return getAgentsForIntent(intentType, resolveCurrentRole());
+    }
+
+    @Override
+    public List<BizAgent> getAgentsForIntent(PresetAgentIntro intentType, UserRoleEnum role) {
+        UserRoleEnum effectiveRole = role == null ? UserRoleEnum.NORMAL : role;
+        return resolveCandidatesForIntent(intentType).stream()
+                .filter(agent -> agent.permission().enabled(effectiveRole))
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    public Optional<BizAgent> findDeniedAgentForIntent(PresetAgentIntro intentType, UserRoleEnum role) {
+        if (intentType == null) {
+            return Optional.empty();
+        }
+        UserRoleEnum effectiveRole = role == null ? UserRoleEnum.NORMAL : role;
+        List<BizAgent> candidates = resolveCandidatesForIntent(intentType);
+        if (candidates.isEmpty()) {
+            return Optional.empty();
+        }
+        BizAgent primary = candidates.get(0);
+        if (!primary.permission().enabled(effectiveRole)) {
+            return Optional.of(primary);
+        }
+        return Optional.empty();
+    }
+
+    private List<BizAgent> resolveCandidatesForIntent(PresetAgentIntro intentType) {
         if (intentType == null) {
             return List.of();
         }
-
         List<String> agentIds = INTENT_AGENT_MAPPING.get(intentType);
         if (agentIds == null || agentIds.isEmpty()) {
-            // 尝试查找支持该意图的所有Agent
             return agents.values().stream()
                     .filter(agent -> agent.supportsIntent(intentType))
                     .sorted(Comparator.comparingInt(BizAgent::getPriority).reversed())
                     .collect(Collectors.toList());
         }
-
+        // 按映射顺序排前，同组内保持声明优先级（首要业务 Agent 优先于兜底 default）
         return agentIds.stream()
                 .map(agents::get)
                 .filter(Objects::nonNull)
-                .sorted(Comparator.comparingInt(BizAgent::getPriority).reversed())
                 .collect(Collectors.toList());
     }
 
@@ -113,23 +144,44 @@ public class DefaultAgentRegistry implements AgentRegistry {
             return Optional.of(defaultAgent);
         }
 
-        // 查找任意一个可用Agent作为默认
+        // 查找任意一个全员可用Agent作为默认，禁止将受限Agent当作默认兜底
         return agents.values().stream()
                 .filter(BizAgent::isAvailable)
+                .filter(agent -> agent.permission().enabled(UserRoleEnum.NORMAL))
                 .findFirst();
     }
 
     @Override
     public List<BizAgent> getAllAgents(String jobClawUserId) {
-        UserRoleEnum role;
-        if (!NumberUtil.isNumber(jobClawUserId)) {
-            role = UserRoleEnum.NORMAL;
-        } else {
-            role = SpringUtil.getBean(IUserService.class).getRole(jobClawUserId);
-        }
+        UserRoleEnum role = resolveRoleByUserId(jobClawUserId);
         return agents.values().stream()
                 .filter(agent -> agent.permission().enabled(role))
                 .collect(Collectors.toList());
+    }
+
+    private UserRoleEnum resolveCurrentRole() {
+        ReqInfoContext.ReqInfo reqInfo = ReqInfoContext.getReqInfo();
+        if (reqInfo != null) {
+            if (reqInfo.getUser() != null && reqInfo.getUser().role() != null) {
+                return reqInfo.getUser().role();
+            }
+            if (reqInfo.getUserId() != null) {
+                return resolveRoleByUserId(String.valueOf(reqInfo.getUserId()));
+            }
+        }
+        return UserRoleEnum.NORMAL;
+    }
+
+    private UserRoleEnum resolveRoleByUserId(String jobClawUserId) {
+        if (jobClawUserId == null || !NumberUtil.isNumber(jobClawUserId)) {
+            return UserRoleEnum.NORMAL;
+        }
+        IUserService svc = this.userService != null ? this.userService : SpringUtil.getBeanOrNull(IUserService.class);
+        if (svc == null) {
+            return UserRoleEnum.NORMAL;
+        }
+        UserRoleEnum role = svc.getRole(jobClawUserId);
+        return role != null ? role : UserRoleEnum.NORMAL;
     }
 
     @Override
