@@ -120,11 +120,11 @@ if (isInlineTextAttachment(attachment.mimeType(), attachment.name())) {
 
 ```mermaid
 flowchart TD
-    Input["多渠道收到带附件的用户消息"] --> Judge{"是否为 <=1MB 纯文本附件?"}
-    Judge -->|"是 (.md/.txt/.csv/.json)"| Inline["读取UTF-8拼入 <attachment> 文本标签"]
-    Inline --> TextModel["保持 Media 为空 -> 路由高性价比 TEXT 模型"]
+    Input["多渠道收到带附件的用户消息"] --> Judge{"是否为 1MB 以内纯文本附件?"}
+    Judge -->|"是 (.md/.txt/.csv/.json)"| Inline["读取UTF-8拼入 attachment 文本标签"]
+    Inline --> TextModel["保持 Media 为空并路由高性价比 TEXT 模型"]
     Judge -->|"否 (海报截图 .png/.jpg)"| BuildMedia["封装 Spring AI Media 资源对象"]
-    BuildMedia --> VisionModel["检测到 Media 非空 -> 自动切换 VISION 视觉模型"]
+    BuildMedia --> VisionModel["检测到 Media 非空并自动切换 VISION 视觉模型"]
 ```
 
 【截图：小体积文本附件内联与海报图片自动切视觉模型决策图；风格：whiteboard；截图目标：对比1MB以内文本简历内联走TEXT模型省配额与海报截图封装Media自动升级VISION模型的双路径机制；关键词：Media对象、文本附件内联、自动切VISION、多模态适配】

@@ -40,7 +40,7 @@ public ToolCallbackProvider dateProvider(OcMcpService dateService) {
 ```mermaid
 flowchart LR
     ExternalIDE["外部客户端 (Cursor / Claude Desktop)"] -->|"Bearer jc_mcp_ 令牌 + SSE"| McpServer["求职派 MCP Server (/api/sse)"]
-    McpServer --> OcDb["检索清洗后的校招职位库 (单次<=20条)"]
+    McpServer --> OcDb["检索清洗后的校招职位库 (单次上限20条)"]
     JobClawGather["求职派后台采集引擎 (MCP Client)"] -->|"异步协议调用"| ExtMcp["受控外部抓取/解析 MCP 服务"]
     JobClawGather -.->|"未启用外部服务时自动回退"| LocalTool["本地内置采集工具"]
 ```
@@ -111,7 +111,7 @@ flowchart TD
     Req["外部 MCP 请求携带 Bearer jc_mcp_xxx"] --> Extract["拦截器提取令牌并计算 SHA-256"]
     Extract --> DbCheck{"查表校验 state==1 且未过期?"}
     DbCheck -->|"无效 / 已吊销 / 已过期"| Err401["返回 HTTP 401 拒绝接入"]
-    DbCheck -->|"身份合法"| RateCheck{"分钟时间槽计数 <= 限流阈值?"}
+    DbCheck -->|"身份合法"| RateCheck{"分钟时间槽计数未超限流阈值?"}
     RateCheck -->|"超出每分钟配额"| Err429["返回 HTTP 429 Too Many Requests"]
     RateCheck -->|"放行"| TtlBind["写入 TransmittableThreadLocal 跨异步线程保持身份"]
 ```
@@ -189,7 +189,7 @@ public void initLocalToolCallback() {
 ```mermaid
 flowchart TD
     Boot["应用启动装配采集专家工具源"] --> CheckEnabled{"AGENT_MCP_CLIENT_ENABLED 且连接就绪?"}
-    CheckEnabled -->|"是 (注入 List<McpAsyncClient>)"| AsyncMcp["封装 AsyncMcpToolCallbackProvider 调外部服务"]
+    CheckEnabled -->|"是 (注入异步客户端列表)"| AsyncMcp["封装 AsyncMcpToolCallbackProvider 调外部服务"]
     CheckEnabled -->|"否 (未启用或外部未配置)"| Fallback["@PostConstruct 自动降级挂载本地 StaticToolCallbackProvider"]
     AsyncMcp --> SecurityRule["安全红线：仅加载管理员审计配置，禁公网会话动态注入进程"]
     Fallback --> SecurityRule

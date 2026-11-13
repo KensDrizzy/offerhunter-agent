@@ -85,7 +85,7 @@ flowchart TD
 
 工具挑好了，接下来轮到 `Order = 100` 的自定义 ReAct 拦截器登场。可能有同学会问：“Spring AI 2.0 默认不就能自动跑工具调用吗，为什么求职派还要自己手写一套同时实现 `CallAdvisor` 和 `StreamAdvisor` 的 ReAct 引擎？”
 
-原因有两个硬性业务诉求。第一，在多轮“推理（Reasoning） -> 行动（Acting） -> 观察（Observation）”循环里，我们需要在每一轮模型调用前后精准埋入两阶段算力配额扣减钩子与 OpenTelemetry 调用追踪指标，并把流式中间产生的工具执行结果包装成带 `"toolResult": true` 标记的合成消息推给前端工作台渲染“正在检索职位库……”的状态卡片；第二，如果每一轮子迭代都重新走一遍完整的 Advisor Chain，外层的记忆拦截器就会把半截工具中间态重复写入 YAML 会话历史，前置护栏也会重复扣减用户的分钟级频控额度。
+原因有两个硬性业务诉求。第一，在多轮“推理（Reasoning） -> 行动（Acting） -> 观察（Observation）”循环里，我们需要在每一轮模型调用前后精准埋入三阶段幂等算力配额钩子与 OpenTelemetry 调用追踪指标，并把流式中间产生的工具执行结果包装成带 `"toolResult": true` 标记的合成消息推给前端工作台渲染“正在检索职位库……”的状态卡片；第二，如果每一轮子迭代都重新走一遍完整的 Advisor Chain，外层的记忆拦截器就会把半截工具中间态重复写入 YAML 会话历史，前置护栏也会重复扣减用户的分钟级频控额度。
 
 为了接管控制权，构建客户端时必须先显式传入 `internalToolExecutionEnabled(false)` 关掉 Spring AI 底层的自动工具执行器，同时不注册内置的 `ToolCallAdvisor`：
 
