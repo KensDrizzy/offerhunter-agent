@@ -73,7 +73,7 @@ pnpm run deploy
 - LLM Provider API Key 和 Base URL 主要在后台“LLM供应商”页面配置；不要默认要求用户把所有模型 Key 都写进 `.env`。
 - 外部 IM、支付、AI Key 等属于能力开关，不是最小本地启动前置条件。
 - 启动验证优先看 `http://localhost:8087/actuator/health`，再看首页 `http://localhost:8087`。
-- 如果连上本地 MySQL 后只出现 JobRunr 表而业务表没建出来，优先检查 `DATABASE_LIQUIBASE_ENABLED`、`db/changelog/db.changelog-master.xml` 和 profile 资源复制；如果报连接鉴权失败，检查 `.env` 中的 `DATABASE_USERNAME` 是否从模板占位值改成了本地真实账号（如 `root`）。
+- 如果连上本地 MySQL 后只出现 JobRunr 表而业务表没建出来，优先检查 `DATABASE_LIQUIBASE_ENABLED`、`db/changelog/db.changelog-master.xml` 和 profile 资源复制；如果报连接鉴权失败，检查 `.env` 中的 `DATABASE_USERNAME` 与 `DATABASE_PASSWORD` 是否已填写为本地 MySQL 真实凭据。
 
 首次启动参考 `docs/getting-started.md`，先从示例生成本地环境变量文件并填写 MySQL 连接信息：
 

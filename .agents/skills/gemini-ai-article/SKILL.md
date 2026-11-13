@@ -94,7 +94,7 @@ Gemini 拥有出色的全局理解能力，但在未加指引时容易陷入四�
 
 **项目简介**：基于 Spring AI 与 LangGraph4J 构建的 OpenClaw 风格多智能体协同求职平台，统一适配多 IM 渠道入口，完成意图识别、岗位抓取与个性化推荐。
 
-**核心技术栈**：Java 21、Spring Boot 4、Spring AI、LangGraph4J、Playwright、H2/MySQL。
+**核心技术栈**：Java 21、Spring Boot 4、Spring AI、LangGraph4J、Playwright、MySQL 8、Liquibase。
 
 **核心职责**（最少五条，绝不暴露自定义类名，遵循“技术栈 + 解决问题 + 量化结果”公式）：
 - 基于责任链与事件驱动模型重构跨渠道消息分发，将微信、钉钉等渠道的消息接入延迟降低至 100ms 以内。

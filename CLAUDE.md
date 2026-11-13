@@ -14,7 +14,7 @@
 
 ```bash
 ./mvnw install -DskipTests                   # 首次构建（所有模块）
-./mvnw spring-boot:run -pl app               # 启动开发服务器（H2，端口 8087）
+./mvnw spring-boot:run -pl app               # 启动开发服务器（MySQL 8 + Liquibase，端口 8087）
 ./mvnw clean package -DskipTests             # 打包所有模块
 ./mvnw test                                  # 运行所有测试
 ./mvnw test -pl app -Dtest=ExcelLoadTest     # 运行单个测试类
@@ -33,8 +33,7 @@ pnpm run deploy     # 构建并复制静态资源到 app/src/main/resources/stat
 
 ```bash
 cp .env.example .env                                              # 创建环境配置
-cp workspace/datas/jobclaw.mv.db workspace/datas/jobclaw-my.mv.db # 复制种子数据库
-# 编辑 .env：设置 JOBCLAW_DATABASE_NAME=jobclaw-my；模型 API Key 在管理后台配置
+# 编辑 .env：填写本地 MySQL 8 账号密码（DATABASE_USERNAME / DATABASE_PASSWORD），启动时自动建库并执行 Liquibase 初始化；模型 API Key 在管理后台配置
 # macOS：设置 MCP_SERVERS_CONFIG=classpath:mcp-servers-mac.json
 ./mvnw install -DskipTests && ./mvnw spring-boot:run -pl app
 ```
@@ -93,7 +92,7 @@ IM 消息 → Channel.adaptToReceive() → ChannelReceiveMessage
 
 ### 运行时数据路径
 
-- `workspace/datas/` — H2 数据库文件
+- `workspace/lucene/jobs/` — 本地持久化 Apache Lucene 职位混合检索索引
 - `workspace/users/{userId}/` — 用户画像（soul.md、identity.md、info.md）
 - `workspace/conversations/{userId}/` — 聊天会话历史（YAML）
 - `logs/oc.log` — 主应用日志
@@ -103,7 +102,7 @@ IM 消息 → Channel.adaptToReceive() → ChannelReceiveMessage
 - Java 21（record、模式匹配、虚拟线程）
 - Spring Boot 4.0.5、Spring AI 2.0.0-M4、Spring Modulith
 - LangGraph4J 1.6.0-rc4（`app/agents/` 中的多 Agent 工作流）
-- JPA/Hibernate，开发环境用 H2，测试/生产用 MySQL + Liquibase
+- JPA/Hibernate、MySQL 8 + Liquibase（`dev` / `test` / `prod` 全环境同构，关闭 `ddl-auto`）
 - JobRunr 后台任务调度（管理面板端口 8099）
 - React 19 / Next.js 15（静态导出）/ TailwindCSS / shadcn/ui
 
@@ -111,11 +110,11 @@ IM 消息 → Channel.adaptToReceive() → ChannelReceiveMessage
 
 运行时配置来源于 `.env`（不提交到仓库）或管理后台的全局配置。要点：
 - LLM 供应商的 API Key 和 Base URL 在管理后台的「LLM 供应商」页面配置，不通过环境变量覆盖
-- `JOBCLAW_DATABASE_NAME` — H2 数据库文件名（默认：`jobclaw`）
+- `JOBCLAW_DATABASE_NAME` — MySQL 数据库名（默认：`jobclaw`，支持自动建库）
 - `AGENT_AI_PREFERENCE_TEXT` / `AGENT_AI_PREFERENCE_VISION` — 可选的默认模型覆盖
 - `MCP_SERVERS_CONFIG` — `classpath:mcp-servers.json`（Windows）或 `classpath:mcp-servers-mac.json`（macOS/Linux）
 
-Maven Profile：`dev`（默认，H2）、`test`（MySQL + Liquibase）、`prod`（MySQL + Liquibase）。环境相关配置在 `app/src/main/resources-env/{dev,test,prod}/` 下。
+Maven Profile：`dev`（默认）、`test`、`prod` 全环境统一使用 MySQL 8 + Liquibase。环境相关配置在 `app/src/main/resources-env/{dev,test,prod}/` 下。
 
 本地覆盖配置：`application-private.yml`（已加入 .gitignore，自动导入）。
 

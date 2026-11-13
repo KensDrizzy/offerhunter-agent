@@ -16,7 +16,7 @@
 cp .env.example .env
 ```
 
-打开根目录 `.env` 文件，填写本地 MySQL 8 的库名、连接地址与账号密码（注意将示例中的占位用户名改为本地真实账号如 `root`）：
+打开根目录 `.env` 文件，填写本地 MySQL 8 的库名、连接地址与账号密码（`.env.example` 默认用户名已设为 `root`，请填入本机真实密码）：
 
 ```dotenv
 JOBCLAW_DATABASE_NAME=jobclaw

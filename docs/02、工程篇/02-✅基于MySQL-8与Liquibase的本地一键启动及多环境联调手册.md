@@ -59,7 +59,7 @@ flowchart LR
 cp .env.example .env
 ```
 
-打开新生成的 `.env` 文件，定位到数据库配置区块，填入本机 MySQL 的地址、端口、目标库名以及真实账号密码（注意把模板里的占位用户名替换为你本地的 `root` 或具备建库权限的账号）：
+打开新生成的 `.env` 文件，定位到数据库配置区块，核对本机 MySQL 的地址、端口、目标库名并填入真实账号密码（模板默认用户名为 `root`，密码留空，请按你本机 MySQL 实例据实填写）：
 
 ```dotenv
 JOBCLAW_DATABASE_NAME=jobclaw
@@ -197,7 +197,7 @@ curl -s http://localhost:8087/actuator/health
 
 返回状态码 200 且响应包含 `"status":"UP"`，代表 Spring 容器、MySQL 连接池以及本地磁盘空间均已就绪。若启动中断或页面异常，对照下面四类高频现场即可快速排除故障。
 
-第一类高频报错是控制台抛出 **`Access denied for user 'sa'@'localhost'`** 或连接被拒绝。这是因为 `.env.example` 模板里的 `DATABASE_USERNAME` 填的是占位符，复制生成 `.env` 后如果漏改成你本机 MySQL 的真实用户名（如 `root`）或漏填 `DATABASE_PASSWORD`，前置建库引导器向 `3306` 端口握手时就会被服务端拒之门外，打开 `.env` 修正账号密码并确认本地 MySQL 进程存活即可。
+第一类高频报错是控制台抛出 **`Access denied for user 'root'@'localhost'`** 或连接被拒绝。这是因为 `.env.example` 模板里的 `DATABASE_PASSWORD` 默认留空，复制生成 `.env` 后如果漏填本机 MySQL 的真实密码或用户名不匹配，前置建库引导器向 `3306` 端口握手时就会被服务端拒之门外，打开 `.env` 补齐账号密码并确认本地 MySQL 进程存活即可。
 
 第二类典型症状是**连上了本地 MySQL，打开库却只看见几张 `jobrunr_` 开头的调度表，`oc_info`、`user_quota_account` 等几十张业务表踪影全无**。在全环境统一 MySQL 依赖后，这类现象通常是因为环境变量或 IDE 启动项里误把 `DATABASE_LIQUIBASE_ENABLED` 设成了 `false`，导致 Liquibase 跳过了主控账本执行。将该开关恢复为 `true` 重新启动，全量业务表与种子数据就会自动补齐。
 
