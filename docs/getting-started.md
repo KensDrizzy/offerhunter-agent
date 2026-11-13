@@ -1,473 +1,100 @@
-# getting-started
+# JobClaw（求职派）V3 快速启动指南
 
-## JobClaw 首次启动指南
+本文档面向首次拉取仓库的开发者，提供从环境自检、双模数据库启动、大模型供应商接入到工作台交互验证的完整步骤。
 
-> **文档说明**: 本文档提供 JobClaw V2 版本的完整启动指引，帮助新用户快速配置和运行系统。
->
-> **最后更新**: 2026-04-27
+## 01、前置环境要求
 
----
+本地运行求职派后端主应用需要安装 JDK 21，建议在终端执行 `java -version` 确认主版本号为 21。项目根目录内置了 Maven Wrapper（对应 Maven 3.9.10），无需单独配置全局 Maven 即可通过 `./mvnw` 编译与启动全部 22 个子模块。
 
-### 一、环境配置
+若需开发调试 `ui-react/` 目录下的 Next.js 15 前端源码，本地需准备 Node.js 20 及以上版本与 `pnpm` 包管理器。若仅体验完整业务功能，后端 `app` 模块已内置打包好的前端静态资源，启动 Spring Boot 后访问 `http://localhost:8087` 即可使用。
 
-#### 1.1 安装 Java 21
+## 02、模式一：H2 文件库零依赖启动（默认 dev 模式）
 
-项目要求 **Java 21**，请先确认已安装并设为默认版本：
+默认 `dev` Profile 采用嵌入式 H2 文件数据库，无需安装外部 MySQL 或 Redis。为避免本地调试数据污染 Git 跟踪的种子数据库文件，首次启动前请先复制一份个人专属数据库文件与环境变量配置：
 
 ```bash
-java -version
-# 确认输出包含 "21" 版本号
-```
-
-**使用 jenv 管理多版本（推荐）**：
-
-```bash
-# 安装 Java 21
-brew install openjdk@21
-
-# 通过 jenv 注册并设为全局默认
-jenv add /opt/homebrew/Cellar/openjdk@21/21.0.9/libexec/openjdk.jdk/Contents/Home
-jenv global 21
-
-# 确认 JAVA_HOME 正确指向 Java 21
-echo $JAVA_HOME
-# 应输出类似: /Users/<you>/.jenv/versions/21
-```
-
-> **注意**: 即使 `java -version` 显示 21，也要确认 `JAVA_HOME` 指向 21。如果 `JAVA_HOME` 仍指向旧版本，jenv 的 export 插件可能未生效。检查方式：
-> ```bash
-> jenv enable-plugin export   # 确保 export 插件已启用
-> eval "$(jenv init -)"       # 重新加载 jenv
-> echo $JAVA_HOME             # 确认输出为 21 的路径
-> ```
-
-#### 1.2 复制环境变量文件
-
-```bash
-# 将示例配置文件复制为实际配置文件
 cp .env.example .env
-```
-
-#### 1.3 配置数据库（避免污染初始数据）
-
-```bash
-# 拷贝初始化数据库文件
 cp workspace/datas/jobclaw.mv.db workspace/datas/jobclaw-my.mv.db
+```
 
-# 修改 .env 文件中的数据库名称
+打开根目录 `.env` 文件，将数据库名称指向刚复制出来的个人库文件（不要携带 `.mv.db` 后缀）：
+
+```dotenv
 JOBCLAW_DATABASE_NAME=jobclaw-my
+SERVER_PORT=8087
 ```
 
-**说明**:
-- 项目提供了一份初始化数据 `workspace/datas/jobclaw.mv.db`
-- 为避免污染初始数据，建议拷贝一份并重命名
-- 修改 `.env` 中的 `JOBCLAW_DATABASE_NAME` 指向新文件名
-
-#### 1.4 配置大模型 API Key
-
-**默认模型**: DeepSeek V4.1 Flash（文本和视觉统一使用，`deepseek#deepseek-flash`，多模态）
-
-大模型供应商统一在后台配置，不再通过 `.env`、IDEA 启动参数或修改 `application.yml` 配置 API Key。
-
-启动项目后进入后台 **LLM供应商** 页面，编辑内置的 `deepseek` 供应商，填入从 DeepSeek 开放平台获取的 API Key，并确认 Base URL、API 风格和模型清单后保存。文本对话和图片理解默认都走它。
-
-如果希望使用其他供应商，也在这个页面新增或编辑供应商，再到用户侧模型偏好里选择对应模型。
-
-#### 1.5 配置 MCP 客户端（跨平台）
-
-项目使用 Spring AI MCP 客户端，配置文件中包含 Windows 特定命令。macOS/Linux 用户需切换配置：
-
-```bash
-# 在 .env 文件中修改 MCP_SERVERS_CONFIG
-# Windows 用户保持默认：
-MCP_SERVERS_CONFIG=classpath:mcp-servers.json
-
-# macOS/Linux 用户改为：
-MCP_SERVERS_CONFIG=classpath:mcp-servers-mac.json
-```
-
-**说明**：
-- `mcp-servers.json` — Windows 环境的 MCP 服务配置（包含 `cmd /c` 等 Windows 命令）
-- `mcp-servers-mac.json` — macOS/Linux 环境的 MCP 服务配置（默认为空，可按需添加）
-
----
-
-### 二、启动项目
-
-#### 2.1 首次构建
-
-首次运行或代码变更后，需先构建项目：
-
-```bash
-./mvnw install -DskipTests
-```
-
-> 如果 `mvnw` 没有执行权限，先运行：`chmod +x mvnw`
-
-#### 2.2 启动后端
+随后始终在**仓库根目录**执行启动命令（切勿进入 `app/` 子目录执行，否则多模块依赖与工作区相对路径将无法正常解析）：
 
 ```bash
 ./mvnw spring-boot:run -pl app
 ```
 
-**说明**:
-- `-pl app` 指定只运行 app 模块（Spring Boot 主应用所在模块）
-- 启动成功后自动打开浏览器，访问项目主页
-- 应用运行在 `http://localhost:8087`
+若首次拉取代码提示本地 `0.0.1-SNAPSHOT` 子模块找不到，先在仓库根目录执行一次全量安装再启动主应用：
 
-> **macOS 用户提示**: 如果启动时报 `不支持发行版本 21` 错误，说明 `JAVA_HOME` 未指向 Java 21，请参考 [1.1 节](#11-安装-java-21) 排查。也可在启动命令中显式指定：
-> ```bash
-> JAVA_HOME=$(/usr/libexec/java_home -v 21) ./mvnw spring-boot:run -pl app
-> ```
+```bash
+./mvnw -U -DskipTests install
+./mvnw spring-boot:run -pl app
+```
 
-#### 2.3 前端启动（可选）
+## 03、模式二：MySQL 8 与 Liquibase 联调启动（test 模式）
 
-前端基于 Next.js 15 + React 19 + TailwindCSS + shadcn/ui，静态导出后部署到 Spring Boot 的 `static/` 目录。
+当需要验证生产级关系型表结构、乐观锁配额账本、LangGraph4J 状态检查点或 MCP 哈希令牌表时，需显式启用 `test` Profile。数据库模式由 Maven Profile 决定，仅修改 `.env` 不会切换底层数据源类型。
 
-**环境要求**: Node.js 18+、pnpm
+先在本地启动 MySQL 8.0 实例（无需手动建库建表，启动初始化器会自动创建目标库并交由 Liquibase 按序执行全部主干与增量变更集），然后在 `.env` 中配置连接参数：
+
+```dotenv
+DATABASE_HOST=127.0.0.1
+DATABASE_PORT=3306
+DATABASE_SCHEMA=jobclaw
+DATABASE_USERNAME=root
+DATABASE_PASSWORD=your_mysql_password
+DATABASE_LIQUIBASE_ENABLED=true
+```
+
+在仓库根目录安装 `test` Profile 依赖并启动应用：
+
+```bash
+./mvnw -U -Ptest -DskipTests install
+./mvnw -Ptest -pl app spring-boot:run
+```
+
+## 04、健康检查与前端联调
+
+后端控制台输出启动完成日志后，先访问健康检查端点确认数据源与核心组件就绪状态：
+
+```bash
+curl http://localhost:8087/actuator/health
+```
+
+返回 `{"status":"UP"}` 后，浏览器打开 `http://localhost:8087` 即可进入求职派工作台；H2 模式下还可访问 `http://localhost:8087/h2-console` 查看实时表数据。若需修改前端界面，可在另一个终端进入 `ui-react/` 启动热更新服务：
 
 ```bash
 cd ui-react
-
-# 安装依赖
 pnpm install
-
-# 启动开发服务器（热更新）
 pnpm dev
 ```
 
-前端应用将运行在 `http://localhost:3000`，修改代码后会自动刷新。
+前端开发服务默认监听 `http://localhost:3000`，修改组件代码后会实时刷新预览，验证无误前无需执行静态资源部署脚本。
 
-**构建并部署到后端**：
+## 05、配置大模型供应商与 MCP 访问令牌
 
-```bash
-# 构建 + 清理旧文件 + 复制到 Spring Boot static 目录
-pnpm run deploy
-```
+普通体验无需把所有模型密钥硬编码进 `.env`。使用管理员账号登录后台（默认开发账号密码可查阅种子库或后台配置页），进入「LLM 供应商」管理页面，填入 DeepSeek、阿里百炼（DashScope）、OpenAI 兼容接口或 Anthropic 的 `Base URL` 与 `API Key` 并保存，运行时会自动刷新模型注册表。
 
-执行后需重启后端才能看到前端变更。或者开发时前后端同时运行（后端 8087、前端 3000），通过前端 dev server 代理 API 请求。
+V3 版本内置了多租户每日免费 Token 额度（默认 50,000 Tokens/天）与三阶段幂等配额账本（预占、结算、冲正）。若希望在 Cursor、Claude Desktop 等外部客户端中通过 MCP 协议检索求职派职位库，请在个人中心签发以 `jc_mcp_` 开头的专属访问令牌，并将其配置到客户端 `Authorization: Bearer jc_mcp_xxx` 请求头中（系统服务端默认已关闭旧版明文标识鉴权）。
 
-> **说明**: 前端默认以静态导出模式运行（`next.config.js` 中 `output: 'export'`），不支持 Next.js 服务端特性（如 API Routes、动态服务端渲染）。
+## 06、工作台与多渠道斜杠命令速查
 
----
+在网页工作台、微信 ClawBot、飞书或钉钉会话中，除发送自然语言提示词下达任务外，还支持以下系统级斜杠命令快速调度业务 Agent：
 
-### 三、首次登录
-
-#### 3.1 访问系统
-
-打开浏览器访问：`http://localhost:8087`
-
-#### 3.2 选择登录方式
-
-系统提供两种登录方式：
-
-- **游客登录**: 快速体验基础功能
-- **管理员登录**: 获取完整权限，可配置机器人和管理系统
-
----
-
-### 四、配置 IM 渠道
-
-进入「个人中心」→「渠道配置」，添加机器人。
-
-#### 选项 1: 微信 ClawBot（推荐新手）
-
-- ✅ **优点**: 
-  - 成本最低
-  - 配置简单
-  - 无需额外注册第三方平台
-- ❌ **缺点**: 
-  - 不支持流式输出
-  - 消息格式受限
-- 📝 **配置步骤**:
-  1. 在系统中直接绑定微信 ClawBot 账号
-  2. 扫描二维码完成绑定
-  3. 即可开始对话
-
-#### 选项 2: 钉钉机器人
-
-- ✅ **优点**: 
-  - 支持流式输出
-  - 支持富文本展示
-  - 企业级稳定性
-- 📝 **配置步骤**:
-  1. 在钉钉开放平台创建机器人
-  2. 获取 AppId 和 AppSecret
-  3. 在系统中添加机器人配置
-  4. **强烈建议**: 绑定钉钉账号（获得更好的个性化体验）
-
-#### 选项 3: 飞书机器人
-
-- ✅ **优点**: 
-  - 支持流式输出
-  - 支持富文本展示
-  - 支持图片/文件上传
-  - 现代化的交互体验
-- 📝 **配置步骤**:
-  1. 在飞书开放平台创建机器人
-  2. 获取 AppId 和 AppSecret
-  3. 在系统中添加机器人配置
-  4. **强烈建议**: 绑定飞书账号（获得更好的个性化体验）
-
----
-
-### 五、配置个人偏好
-
-登录系统后，进入「个人中心」→「偏好设置」，您可以配置个人的模型偏好和 API Key。
-
-#### 5.1 为什么需要配置个人偏好？
-
-- **使用自己的 API Key**: 避免依赖系统默认的 API Key，更加灵活可控
-- **个性化模型选择**: 根据不同任务选择合适的模型（如文本对话用 `deepseek-flash`，OCR 场景用 `PaddleOCR-VL`）
-- **成本优化**: 可以混合使用不同提供商的模型，平衡性能和成本
-- **隐私保护**: 使用自己的 API Key，对话数据不会经过第三方账号
-
-#### 5.2 配置步骤
-
-##### 步骤 1: 进入偏好设置页面
-
-1. 登录后点击右上角头像
-2. 选择「个人中心」
-3. 点击左侧菜单「偏好设置」
-
-##### 步骤 2: 添加模型提供商
-
-在「模型提供商」区域，点击「添加提供商」：
-
-**示例：添加硅基流动（SiliconFlow）**
-
-- **提供商名称**: `silicon`（自定义，建议使用英文）
-- **API Style**: `openai`（硅基流动兼容 OpenAI 接口）
-- **Base URL**: `https://api.siliconflow.cn`
-- **API Key**: 从硅基流动控制台获取
-- **Completions Path**: `/v1/chat/completions`
-- **Embeddings Path**: `/v1/embeddings`
-- **Images Path**: `/v1/images/embeddings`
-
-**支持的模型列表**:
-
-| 模型名称 | 类型 | 多模态 | 说明 |
-|---------|------|--------|------|
-| Qwen/Qwen3-8B | TEXT | false | 文本对话模型 |
-| deepseek-ai/DeepSeek-OCR | VISION | true | 视觉理解模型 |
-| BAAI/bge-m3 | EMBEDDING | false | 文本向量模型 |
-
-##### 步骤 3: 设置默认模型
-
-在「默认模型」区域，选择您希望使用的模型：
-
-- **文本对话模型**: 用于普通聊天、问答、任务管理等
-  - 推荐：`silicon#Qwen/Qwen3-8B`
-  
-- **视觉理解模型**: 用于图片识别、OCR、文档解析等
-  - 推荐：`silicon#deepseek-ai/DeepSeek-OCR`
-
-##### 步骤 4: 配置消息推送渠道优先级
-
-在「推送渠道」区域，设置后台主动推送消息时的渠道顺序：
-
-例如：`[wechat-clawbot, dingding, feishu]`
-
-- 系统会按此顺序尝试推送
-- 如果第一个渠道失败，自动尝试下一个
-- 建议将最常用的渠道放在前面
-
-#### 5.3 常用模型提供商配置参考
-
-##### DeepSeek
-
-```yaml
-供应商: deepseek
-API Style: openai
-Base URL: https://api.deepseek.com
-Completions Path: /chat/completions
-API Key: 在后台 LLM供应商 页面保存
-```
-
-**推荐模型**:
-- 文本 + 视觉：`deepseek-flash`（DeepSeek V4.1 Flash，本项目默认模型，多模态）
-- 文本：`deepseek-v4-pro`（旗舰模型）
-
-##### 硅基流动（SiliconFlow）
-
-```yaml
-提供商名称: silicon
-API Style: openai
-Base URL: https://api.siliconflow.cn
-API Key: 从硅基流动控制台获取
-```
-
-**推荐模型**:
-- 文本：`Qwen/Qwen3-8B`（性能好，成本低）
-- 视觉：`deepseek-ai/DeepSeek-OCR`（OCR 能力强）
-- 向量：`BAAI/bge-m3`（中文效果好）
-
-##### OpenAI
-
-```yaml
-提供商名称: openai
-API Style: openai
-Base URL: https://api.openai.com/v1
-API Key: 从 OpenAI 平台获取
-```
-
-**推荐模型**:
-- 文本：`gpt-4o-mini`（性价比高）
-- 视觉：`gpt-4o`（最强的多模态能力）
-
-#### 5.4 注意事项
-
-1. **API Key 安全**:
-   - 不要将 API Key 分享给他人
-   - 定期轮换 API Key
-   - 建议在提供商平台设置使用限额
-
-2. **模型选择建议**:
-   - 日常对话：选择速度快、成本低的模型
-   - 复杂任务：选择性能更强的模型
-   - 视觉任务：确保模型支持多模态
-
-3. **成本控制**:
-   - 监控 API 使用情况
-   - 设置预算提醒
-   - 优先使用免费额度
-
-4. **测试验证**:
-   - 配置完成后，发送一条测试消息
-   - 确认模型响应正常
-   - 检查是否有错误提示
-
----
-
-### 六、开始对话
-
-#### 6.1 通过机器人与 JobClaw 进行问答
-
-1. 在对应的 IM 应用（微信/钉钉/飞书）中找到已配置的机器人
-2. 发送消息给机器人
-3. 系统会自动识别意图并路由到合适的 Agent
-4. 接收机器人的回复
-
-#### 6.2 首次 1v1 沟通触发信息收集
-
-当首次与机器人进行 1v1 私聊时，系统会触发用户信息收集流程：
-
-- **收集方式**: 一问一答的交互式对话
-- **收集内容**:
-  - 求职意向（目标岗位、行业偏好）
-  - 专业背景（学历、专业、技能）
-  - 工作经验（年限、过往经历）
-  - 偏好设置（工作地点、薪资期望等）
-- **用途**: 构建个性化的用户画像，用于智能推荐和精准匹配
-
-#### 6.3 查看可用命令
-
-在对话中发送以下命令查看系统功能：
-
-```
-/help           - 查看所有可用命令及说明
-/plan           - 进入计划模式，拆解并执行复杂目标
-/agents         - 查看可用的 Agent 列表及其能力
-/current        - 查看当前会话绑定的 Agent
-/agent <id>     - 切换到指定的 Agent
-/reset          - 重置当前会话，清除上下文
-```
-
----
-
-### 七、常见问题
-
-#### Q1: 启动报错 "不支持发行版本 21"
-
-**A**: `JAVA_HOME` 指向了旧版本的 Java。即使 `java -version` 显示 21，Maven 编译使用的是 `JAVA_HOME` 指向的 JDK。
-
-排查步骤：
-1. 检查 `echo $JAVA_HOME`，确认路径包含 `21` 而非 `17` 或其他版本
-2. 如果使用 jenv，确认 export 插件已启用：`jenv enable-plugin export`
-3. 重新加载 shell：`eval "$(jenv init -)"` 或新开终端
-4. 临时方案：启动时显式指定 `JAVA_HOME=$(/usr/libexec/java_home -v 21) ./mvnw spring-boot:run -pl app`
-
-#### Q2: 启动报错 "Failed to start process with command: [cmd, /c, npx...]"
-
-**A**: MCP 客户端加载了 Windows 特定的 `mcp-servers.json`。macOS/Linux 用户需在 `.env` 中设置：
-
-```bash
-MCP_SERVERS_CONFIG=classpath:mcp-servers-mac.json
-```
-
-Windows 用户保持默认 `MCP_SERVERS_CONFIG=classpath:mcp-servers.json` 即可。
-
-#### Q3: 为什么建议使用自己的数据库副本？
-
-**A**: 避免在开发过程中污染初始数据，方便随时重置环境。如果测试过程中数据混乱，可以直接删除 `jobclaw-my.mv.db` 并重新拷贝一份。
-
-#### Q4: 如何切换大模型提供商？
-
-**A**: 有两种方式：
-1. **界面配置**: 在「个人中心」→「偏好设置」中修改模型配置
-2. **配置文件**: 直接修改 `application-private.yml` 中的 `agent.ai.preference` 配置
-
-支持的提供商包括：DeepSeek、硅基流动、阿里云、OpenAI、豆包等。
-
-#### Q5: 为什么要绑定钉钉/飞书账号？
-
-**A**: 绑定后可以基于 JobClawUserId 构建个性化的用户偏好和会话历史。未绑定时，系统只能基于 OpenId 存储数据，功能受限且无法跨设备同步。
-
-**绑定后的优势**:
-- 个性化的用户画像管理
-- 完整的会话历史记录
-- 跨设备的偏好同步
-- 更精准的职位推荐
-
-#### Q6: 微信 ClawBot 为什么不支持流式输出？
-
-**A**: 这是微信平台的限制。微信的消息接口不支持流式传输，因此无法实现打字机效果。钉钉和飞书支持更丰富的消息格式和流式输出，提供更好的用户体验。
-
-#### Q7: 启动时遇到数据库错误怎么办？
-
-**A**: 检查以下几点：
-1. 确认已拷贝 `jobclaw.mv.db` 为 `jobclaw-my.mv.db`
-2. 确认 `.env` 文件中 `JOBCLAW_DATABASE_NAME=jobclaw-my`
-3. 确认数据库文件路径正确
-4. 如果仍有问题，删除 `workspace/datas/` 下的所有 `.db` 文件，重新启动让系统自动创建
-
-#### Q8: 如何查看系统日志？
-
-**A**: 日志文件位于 `logs/` 目录：
-- `logs/oc.log`: 主应用日志
-- `logs/arch/`: 归档日志
-- `logs/req-oc.log`: 请求日志
-
-#### Q9: 如何重置用户配置？
-
-**A**:
-1. 删除 `workspace/users/{userId}/` 目录下的所有文件
-2. 删除 `workspace/conversations/{userId}/` 目录下的会话文件
-3. 重启应用或重新登录
-4. 下次对话时会重新触发信息收集流程
-
----
-
-### 八、下一步
-
-完成首次启动后，您可以：
-
-1. **探索系统功能**: 使用 `/help` 查看所有可用命令
-2. **配置个人偏好**: 在「个人中心」设置您的求职偏好和模型配置
-3. **体验多 Agent 协作**: 尝试不同的业务 Agent（任务管理、职位推荐等）
-4. **查看研发计划**: 阅读 [plan.md](plan.md) 了解系统架构和未来规划
-5. **贡献代码**: 欢迎提交 Issue 和 Pull Request
-
----
-
-### 九、技术支持
-
-如遇到问题，可以通过以下方式寻求帮助：
-
-- 📖 查看 [plan.md](plan.md) 了解系统架构
-- 🐛 提交 GitHub Issue
-- 💬 在社区中提问
-
----
-
-**祝您使用愉快！** 🎉
+| 命令格式 | 适用场景与执行效果 |
+| :--- | :--- |
+| `/help` | 查看当前会话支持的全部系统斜杠命令及用法说明 |
+| `/agents` | 列出运行时已注册的全部业务 Agent 及其职责简介 |
+| `/current` | 查看当前会话绑定的活跃 Agent 与生效模型信息 |
+| `/agent <agentId>` | 手动将当前会话固定绑定至指定业务 Agent |
+| `/match <ocId>` | 针对指定职位编号执行四维人岗匹配与差距诊断 |
+| `/interview <ocId>` | 基于目标岗位 JD 与个人画像开启多轮追问式模拟面试及星级复盘 |
+| `/plan` | 查看或管理当前求职准备计划与任务执行进度清单 |
+| `/model` | 查看可用模型列表或切换当前用户的个人偏好推理模型 |
+| `/reset` | 清空当前会话绑定关系与上下文状态，恢复自动意图路由 |
