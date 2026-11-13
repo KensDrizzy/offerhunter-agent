@@ -212,17 +212,20 @@ flowchart TB
 
 求职派全仓统一采用阿里开源的 `TransmittableThreadLocal`（`2.14.5`）承载请求级用户身份上下文与当前轮查询提示，并用修饰器包装异步执行线程池，确保跨线程任务派发时租户身份自动拷贝延续。在此基础上，V3 利用已引入的 Micrometer `ObservationRegistry` 建立了符合 OpenTelemetry GenAI 语义约定的全栈观测体系，在路由器、ReAct 迭代循环与工具调用处埋入标准追踪指标（涵盖模型系统名、请求模型标识、业务智能体名称、调用工具名以及输入输出 Token 用量），并对采样的提示词与响应正文做敏感凭证正则脱敏。
 
-而在管理后台高频查看的“大模型用量监控大盘”上，早期代码曾把调用记录全表拉进 JVM 内存做循环累加，数据量稍微上万就会引发突出的内存毛刺。V3 将统计计算下推至数据库层一次聚合完成：
+而在管理后台高频查看的“大模型用量监控大盘”上，早期代码曾把调用记录全表拉进 JVM 内存做循环累加，数据量稍微上万就会引发突出的内存毛刺。V3 将全局及按租户维度的统计计算统一下推至数据库层，通过构造器投影一次聚合完成：
 
 ```java
 // app/.../llm/dao/repository/LlmInvocationRepository.java
-@Query("SELECT COUNT(i), SUM(CASE WHEN i.outcome = 'SUCCESS' THEN 1 ELSE 0 END), " +
-       "COALESCE(SUM(i.durationMs), 0), COALESCE(SUM(i.totalTokens), 0), " +
-       "COALESCE(SUM(i.estimatedCost), 0) FROM LlmInvocationEntity i")
-Object[] aggregateOverviewAll();
+@Query("""
+        select new com.git.hui.jobclaw.llm.dao.repository.LlmOverviewStats(
+            count(i), sum(case when i.outcome = 'SUCCESS' then 1L else 0L end),
+            sum(i.durationMs), sum(i.totalTokens), sum(i.estimatedCost))
+        from llm_invocation i where (:userId is null or i.jobClawUserId = :userId)
+        """)
+LlmOverviewStats aggregateOverview(@Param("userId") String userId);
 ```
 
-这一处下推改造把原本复杂度随历史调用量线性膨胀的内存遍历，压缩成了数据库索引支撑下的单行标量返回，让后台监控大盘即使累积百万级交互流水也能保持毫秒级打开速度。
+这一处下推改造兼顾了全局总览（`userId` 传空）与单租户账单筛选两种场景，配合不可变统计投影记录类的紧凑构造器自动兜底空表零值，把原本复杂度随历史调用量线性膨胀的内存遍历压缩成了单行投影返回，让后台监控大盘即使累积百万级交互流水也能保持毫秒级打开速度。
 
 ```mermaid
 sequenceDiagram
@@ -234,7 +237,7 @@ sequenceDiagram
     HTTP->>ASYNC: TTL 自动跨线程传递用户身份与本轮查询提示
     ASYNC->>OBS: 记录模型标识、智能体名、工具耗时与输入输出 Token
     OBS->>DB: 脱敏持久化调用记录与单次请求明细
-    DB-->>HTTP: 后台大盘通过 COUNT/SUM/COALESCE 单次聚合秒开返回
+    DB-->>HTTP: 后台大盘通过 COUNT/SUM 构造器投影单次聚合秒开返回
 ```
 
 【截图：大模型交互追踪指标面板与SQL聚合优化前后耗时对比图；风格：data-board；截图目标：证明TTL跨线程上下文传递、OpenTelemetry语义埋点与SQL聚合下推构成高效可观测底座；关键词：TransmittableThreadLocal、GenAI可观测、SQL聚合下推】
@@ -262,4 +265,4 @@ sequenceDiagram
 - 设计基于 Maven Profile 与条件装配的双模基础设施方案：开发态采用嵌入式 H2、Guava 滑动窗口与 128 槽分段锁原子写文件实现零中间件一键启动；生产态平滑切换 MySQL 8、Liquibase 跨方言增量变更集与可选外部 Redis 扩展。
 - 统一构建 Next.js 静态工作台、REST/SSE 接口与 `/api/mcp` 工具服务端三视图交付体系，落地网页端 JWT 角色鉴权与外部工具端 SHA-256 哈希令牌加每分钟滑动桶限流的双轨安全认证。
 - 集成 `TransmittableThreadLocal` 解决 `@Async` 事件总线、响应式流与后台调度线程池切换导致的租户上下文丢失问题，结合 Micrometer 输出符合 OpenTelemetry GenAI 语义规范的追踪埋点与敏感信息脱敏日志。
-- 重构大模型用量监控大盘统计查询，将原全表拉取至 JVM 内存遍历汇总优化为数据库端 `COUNT/SUM/COALESCE` 聚合下推查询，消除高数据量下的堆内存抖动并实现大盘毫秒级响应。
+- 重构大模型用量监控大盘统计查询，将原全表拉取至 JVM 内存遍历汇总优化为支持按租户筛选的数据库端 `COUNT/SUM` 构造器投影聚合下推查询，消除高数据量下的堆内存抖动并实现大盘毫秒级响应。

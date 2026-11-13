@@ -197,13 +197,16 @@ flowchart TB
 
 ```java
 // core/src/main/java/com/git/hui/jobclaw/core/guardrails/OutputGuardrailAdvisor.java
-// 核验回复文本中的外部岗位链接是否属于本轮 ToolContext 真实召回白名单
-if (!allowedUrls.contains(normalizedUrl)) {
-    sanitized = replaceHallucinatedUrl(sanitized, rawUrl);
+if (!isUrlAllowed(candidateUrl, allowedNormalized)) {
+    if (sb == null) {
+        sb = new StringBuilder(cleaned.length() + 32);
+    }
+    log.warn("[OutputGuardrail] Blocked unverified hallucinated URL: {}", candidateUrl);
+    matcher.appendReplacement(sb, Matcher.quoteReplacement(BLOCKED_URL_PLACEHOLDER + trailingPunct));
 }
 ```
 
-一旦模型在生成推荐理由时突发幻觉生造了一个不存在的招聘网址，输出安全护栏会在返回给用户前将其精准识别并清洗替换。在 15 题安全对抗样本与 15 题正常业务回复的评测中，这套双层护栏交出了 `100.00%` 恶意拦截率与 `0.00%` 正常误杀率的成绩单。配合内层配额守卫中间件“调用前冻结预占、每轮累加真实用量、结束结算或异常冲正”的三阶段管控，哪怕攻击者试图发起高频长推理耗尽系统资金，也会被滑动窗口限流与配额余额防线双重挡在门外。
+一旦模型在生成推荐理由时突发幻觉生造了一个未出现在本轮召回白名单里的招聘网址，输出安全护栏会在剥离句末标点后精准识别，将其原地替换为已拦截占位提示并保留原有句末标点。在 15 题安全对抗样本与 15 题正常业务回复的评测中，这套双层护栏交出了 `100.00%` 恶意拦截率与 `0.00%` 正常误杀率的成绩单。配合内层配额守卫中间件“调用前冻结预占、每轮累加真实用量、结束结算或异常冲正”的三阶段管控，哪怕攻击者试图发起高频长推理耗尽系统资金，也会被滑动窗口限流与配额余额防线双重挡在门外。
 
 ```mermaid
 flowchart LR
