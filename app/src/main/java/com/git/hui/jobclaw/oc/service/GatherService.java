@@ -3,17 +3,17 @@ package com.git.hui.jobclaw.oc.service;
 import com.git.hui.jobclaw.agents.jobfetch.service.JobInfoPersistService;
 import com.git.hui.jobclaw.agents.jobfetch.service.model.FetchedDraftEntity;
 import com.git.hui.jobclaw.agents.jobfetch.service.model.FetchedJobInfo;
+import com.git.hui.jobclaw.constants.gather.GatherRunnerTypes;
 import com.git.hui.jobclaw.constants.oc.DraftProcessEnum;
 import com.git.hui.jobclaw.constants.oc.DraftStateEnum;
 import com.git.hui.jobclaw.constants.oc.OcStateEnum;
-import com.git.hui.jobclaw.gather.model.GatherDraftContext;
+import com.git.hui.jobclaw.core.apis.PageListVo;
 import com.git.hui.jobclaw.oc.convert.DraftConvert;
 import com.git.hui.jobclaw.oc.dao.entity.OcDraftEntity;
 import com.git.hui.jobclaw.oc.dao.entity.OcInfoEntity;
 import com.git.hui.jobclaw.oc.dao.repository.OcDraftRepository;
 import com.git.hui.jobclaw.oc.dao.repository.OcRepository;
 import com.git.hui.jobclaw.oc.helper.OcInfoTransfer;
-import com.git.hui.jobclaw.core.apis.PageListVo;
 import com.git.hui.jobclaw.web.model.req.DraftOcUpdateReq;
 import com.git.hui.jobclaw.web.model.req.DraftSearchReq;
 import com.git.hui.jobclaw.web.model.res.GatherVo;
@@ -34,6 +34,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
+ * 职位草稿与入库服务
+ *
  * @author YiHui
  * @date 2025/7/18
  */
@@ -43,14 +45,18 @@ public class GatherService implements JobInfoPersistService {
 
     private final OcDraftRepository draftRepository;
     private final OcRepository ocRepository;
-
     private final OcInfoTransfer ocInfoTransfer;
+    private final OcService ocService;
 
     @Autowired
-    public GatherService(OcDraftRepository repository, OcRepository ocRepository, OcInfoTransfer ocInfoTransfer) {
+    public GatherService(OcDraftRepository repository,
+                         OcRepository ocRepository,
+                         OcInfoTransfer ocInfoTransfer,
+                         OcService ocService) {
         this.draftRepository = repository;
         this.ocRepository = ocRepository;
         this.ocInfoTransfer = ocInfoTransfer;
+        this.ocService = ocService;
     }
 
     public PageListVo<OcDraftEntity> searchDraftList(DraftSearchReq req) {
@@ -61,10 +67,8 @@ public class GatherService implements JobInfoPersistService {
         return draftRepository.findList(req);
     }
 
-
     @Override
     public List<FetchedDraftEntity> listToBePublished(int size) {
-        // 从db中，找到最近一个需要审核的数据
         DraftSearchReq req = new DraftSearchReq();
         req.setPage(1);
         req.setSize(size);
@@ -78,7 +82,6 @@ public class GatherService implements JobInfoPersistService {
     public boolean updateDraft(long id, FetchedJobInfo jobInfo) {
         OcDraftEntity entity = draftRepository.findById(id).orElse(null);
         if (entity != null) {
-            // 覆盖数据，只有jobInfo的字段有数据时，才进行覆盖
             if (!StringUtils.isBlank(jobInfo.getCompanyName())) {
                 entity.setCompanyName(jobInfo.getCompanyName());
             }
@@ -159,24 +162,13 @@ public class GatherService implements JobInfoPersistService {
         return published.size();
     }
 
-    /**
-     * 保存草稿数据列表
-     * 此方法首先检查数据库中是否已存在相同的数据条目，以避免重复存储
-     * 如果数据条目不存在，则将其状态设置为草稿，并标记为未处理，然后保存到数据库
-     * 如果数据条目已存在，则更新其状态为未处理，并更新最后修改时间
-     *
-     * @param dataList 要保存的草稿数据列表，包含多个GatherOcDraftEntity对象
-     */
     public GatherVo saveDraftDataList(List<OcDraftEntity> dataList) {
-        return saveDraftDataList(dataList, GatherDraftContext.empty());
+        return saveDraftDataList(dataList, null, null, GatherRunnerTypes.ADMIN);
     }
 
-    public GatherVo saveDraftDataList(List<OcDraftEntity> dataList, GatherDraftContext context) {
-        // 以公司名称 + 工作地点 + 更新时间 + 岗位 作为去重条件
-        // 保存数据之前，需要先从数据库和自身的情况，做一个去重
+    public GatherVo saveDraftDataList(List<OcDraftEntity> dataList, Long sourceId, Long taskId, String runnerType) {
         dataList = removeSameDraftItem(dataList);
 
-        // 基于db的数据，判断哪些是更新，哪些是插入
         List<OcDraftEntity> insertList = new ArrayList<>();
         List<OcDraftEntity> updateList = new ArrayList<>();
         List<OcDraftEntity> unchangedList = new ArrayList<>();
@@ -189,37 +181,33 @@ public class GatherService implements JobInfoPersistService {
             );
 
             if (existingRecords.isEmpty()) {
-                // 没有重复数据，设置必要的状态和时间字段后，新增数据
                 data.setToProcess(DraftProcessEnum.UNPROCESS.getValue());
                 data.setState(DraftStateEnum.DRAFT.getValue());
                 data.setCreateTime(new Date());
                 data.setUpdateTime(new Date());
-                attachDraftContext(data, context);
+                attachDraftContext(data, sourceId, taskId, runnerType);
                 data.autoInitVal();
                 draftRepository.save(data);
                 insertList.add(data);
             } else {
-                // 存在重复数据，更新已有的记录
                 for (OcDraftEntity existing : existingRecords) {
                     data.autoInitVal();
                     existing.autoInitVal();
                     if (!isDraftChanged(existing, data)) {
-                        attachDraftContext(existing, context);
-                        if (context != null && (context.sourceId() != null || context.taskId() != null)) {
+                        attachDraftContext(existing, sourceId, taskId, runnerType);
+                        if (sourceId != null || taskId != null) {
                             draftRepository.save(existing);
                         }
                         unchangedList.add(existing);
                         continue;
                     }
-                    // 更新数据ID，保持状态，但将处理状态改为未处理
                     data.setId(existing.getId());
                     data.setState(existing.getState());
                     data.setToProcess(DraftProcessEnum.UNPROCESS.getValue());
                     data.setCreateTime(existing.getCreateTime());
                     data.setUpdateTime(new Date());
-                    attachDraftContext(data, context);
+                    attachDraftContext(data, sourceId, taskId, runnerType);
                     data.autoInitVal();
-                    // 保存更新后的记录
                     draftRepository.save(data);
                     updateList.add(data);
                 }
@@ -229,17 +217,14 @@ public class GatherService implements JobInfoPersistService {
         return new GatherVo().setInsertList(insertList).setUpdateList(updateList).setUnchangedList(unchangedList);
     }
 
-    private void attachDraftContext(OcDraftEntity draft, GatherDraftContext context) {
-        if (context == null) {
-            return;
+    private void attachDraftContext(OcDraftEntity draft, Long sourceId, Long taskId, String runnerType) {
+        if (sourceId != null) {
+            draft.setSourceId(sourceId);
         }
-        if (context.sourceId() != null) {
-            draft.setSourceId(context.sourceId());
+        if (taskId != null) {
+            draft.setSourceTaskId(taskId);
         }
-        if (context.taskId() != null) {
-            draft.setSourceTaskId(context.taskId());
-        }
-        draft.setRunnerType(context.normalizedRunnerType());
+        draft.setRunnerType(GatherRunnerTypes.normalize(runnerType));
     }
 
     private boolean isDraftChanged(OcDraftEntity existing, OcDraftEntity next) {
@@ -274,19 +259,6 @@ public class GatherService implements JobInfoPersistService {
             list.add(item);
         }
         return list;
-
-        // 不使用下面迭代器的方式，因为传入的 dataList 可能是不可变的列表
-//        Iterator<OcDraftEntity> iterator = dataList.iterator();
-//        while (iterator.hasNext()) {
-//            OcDraftEntity data = iterator.next();
-//            String key = data.getCompanyName() + data.getJobLocation() + data.getLastUpdatedTime() + data.getPosition();
-//            if (sets.contains(key)) {
-//                // 已经存在，则移除当前这一个
-//                iterator.remove();
-//            } else {
-//                sets.add(key);
-//            }
-//        }
     }
 
     @Transactional
@@ -294,45 +266,46 @@ public class GatherService implements JobInfoPersistService {
         return draftRepository.updateStateById(draftId, DraftStateEnum.DELETED.getValue()) > 0;
     }
 
-    /**
-     * 更新草稿状态
-     * 此方法首先尝试根据提供的ID查找现有的草稿对象如果找不到，则创建一个新的草稿对象并设置创建时间
-     * 无论找到与否，都将使用请求对象中的属性更新草稿对象的属性最后，保存更新后的草稿对象到数据库
-     *
-     * @param req 包含要更新的草稿信息的请求对象
-     * @return 返回更新操作是否成功的结果
-     */
     public boolean updateDraft(DraftOcUpdateReq req) {
         OcDraftEntity draft = draftRepository.findById(req.getId()).orElse(null);
         if (draft == null) {
-            // req -> entity
             draft = new OcDraftEntity();
-            BeanUtils.copyProperties(req, draft);
+            BeanUtils.copyProperties(req, draft, nullPropertyNames(req));
             draft.setCreateTime(new Date());
             draft.setToProcess(DraftProcessEnum.UNPROCESS.getValue());
         } else {
-            // 执行更新，将待更新字段设置为true
-            BeanUtils.copyProperties(req, draft);
+            BeanUtils.copyProperties(req, draft, nullPropertyNames(req));
             draft.setToProcess(DraftProcessEnum.UNPROCESS.getValue());
         }
         draft.setUpdateTime(new Date());
+        draft.autoInitVal();
         draftRepository.saveAndFlush(draft);
         return true;
     }
 
-    /**
-     * 将草稿数据移动到正式数据中
-     *
-     * @param draftIds
-     */
+    private static String[] nullPropertyNames(Object source) {
+        org.springframework.beans.BeanWrapper src = new org.springframework.beans.BeanWrapperImpl(source);
+        java.beans.PropertyDescriptor[] pds = src.getPropertyDescriptors();
+        Set<String> emptyNames = new HashSet<>();
+        for (java.beans.PropertyDescriptor pd : pds) {
+            Object srcValue = src.getPropertyValue(pd.getName());
+            if (srcValue == null) {
+                emptyNames.add(pd.getName());
+            }
+        }
+        return emptyNames.toArray(new String[0]);
+    }
+
+    // AI-GENERATED AIDEV-NOTE: 草稿转正式入库时同步标准化结构字段并触发索引发布钩子
     @Transactional
     public List<OcInfoEntity> moveToOc(List<Long> draftIds) {
-        // 1. 获取草稿数据
         List<OcDraftEntity> draftData = draftRepository.findAllById(draftIds);
+        if (draftData.isEmpty()) {
+            return List.of();
+        }
 
-        // 2. 从正式库中，查询草稿数据，对于已经已经存在的，使用更细；不存在的，使用插入
         List<OcInfoEntity> ocDatas = ocRepository.findByDraftIdInAndStateNot(draftIds, OcStateEnum.DELETED.getValue());
-        Map<Long, OcInfoEntity> ocMap = ocDatas.stream().collect(Collectors.toMap(OcInfoEntity::getDraftId, v -> v));
+        Map<Long, OcInfoEntity> ocMap = ocDatas.stream().collect(Collectors.toMap(OcInfoEntity::getDraftId, v -> v, (a, b) -> a));
 
         List<OcInfoEntity> insertList = new ArrayList<>();
         List<OcInfoEntity> updateList = new ArrayList<>();
@@ -340,27 +313,30 @@ public class GatherService implements JobInfoPersistService {
             OcInfoEntity ocEntity = ocInfoTransfer.autoFormatDraftInfo(draft);
             ocEntity.setState(OcStateEnum.PUBLISHED.getValue());
             if (ocMap.containsKey(draft.getId())) {
-                // 更新
-                ocEntity.setId(ocMap.get(draft.getId()).getId());
+                OcInfoEntity old = ocMap.get(draft.getId());
+                ocEntity.setId(old.getId());
+                ocEntity.setCreateTime(old.getCreateTime() != null ? old.getCreateTime() : new Date());
                 updateList.add(ocEntity);
             } else {
-                // 插入
                 insertList.add(ocEntity);
             }
         });
 
-        // 3. 批量插入
         ocRepository.saveAll(insertList);
-
-        // 4. 批量更新
         ocRepository.saveAll(updateList);
         ocRepository.flush();
 
-        // 5. 将草稿中的数据状态更新为已处理
         draftRepository.updateProcessAndStateByIds(draftIds, DraftProcessEnum.PROCEED.getValue(), DraftStateEnum.PUBLISHED.getValue());
         draftRepository.flush();
 
-        insertList.addAll(updateList);
-        return insertList;
+        List<OcInfoEntity> published = new ArrayList<>(insertList.size() + updateList.size());
+        published.addAll(insertList);
+        published.addAll(updateList);
+        if (ocService != null) {
+            for (OcInfoEntity job : published) {
+                ocService.onJobPublished(job);
+            }
+        }
+        return published;
     }
 }

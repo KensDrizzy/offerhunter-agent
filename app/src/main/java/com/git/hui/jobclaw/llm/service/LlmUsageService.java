@@ -4,6 +4,7 @@ import com.git.hui.jobclaw.core.apis.PageListVo;
 import com.git.hui.jobclaw.llm.dao.entity.LlmInvocationEntity;
 import com.git.hui.jobclaw.llm.dao.entity.LlmRequestEntity;
 import com.git.hui.jobclaw.llm.dao.repository.LlmInvocationRepository;
+import com.git.hui.jobclaw.llm.dao.repository.LlmOverviewStats;
 import com.git.hui.jobclaw.llm.dao.repository.LlmRequestRepository;
 import com.git.hui.jobclaw.llm.service.vo.LlmCallDetailVo;
 import com.git.hui.jobclaw.llm.service.vo.LlmCallVo;
@@ -37,18 +38,20 @@ public class LlmUsageService {
         this.userRepository = userRepository;
     }
 
+    // AI-GENERATED AIDEV-NOTE: 监控总览下推至数据库 SQL 聚合，消除全表 findAll 内存开销
     public LlmOverviewVo overview(String userId) {
-        List<LlmInvocationEntity> rows = repository.findAll(spec(userId, null, null, null));
-        long success = rows.stream().filter(x -> "SUCCESS".equals(x.getOutcome())).count();
-        long duration = rows.stream().map(LlmInvocationEntity::getDurationMs).filter(Objects::nonNull).mapToLong(Long::longValue).sum();
-        long tokens = rows.stream().map(LlmInvocationEntity::getTotalTokens).filter(Objects::nonNull).mapToLong(Long::longValue).sum();
-        BigDecimal cost = rows.stream().map(LlmInvocationEntity::getEstimatedCost).filter(Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add);
+        String normalizedUserId = (userId == null || userId.isBlank()) ? null : userId;
+        LlmOverviewStats stats = repository.aggregateOverview(normalizedUserId);
+        if (stats == null) {
+            stats = new LlmOverviewStats(0L, 0L, 0L, 0L, BigDecimal.ZERO);
+        }
+        long calls = stats.totalCalls();
         LlmOverviewVo vo = new LlmOverviewVo();
-        vo.setCalls(rows.size());
-        vo.setSuccessRate(rows.isEmpty() ? 0D : success * 100D / rows.size());
-        vo.setAverageDurationMs(rows.isEmpty() ? 0D : duration * 1D / rows.size());
-        vo.setTotalTokens(tokens);
-        vo.setEstimatedCost(cost);
+        vo.setCalls(calls);
+        vo.setSuccessRate(calls == 0L ? 0D : stats.successCalls() * 100D / calls);
+        vo.setAverageDurationMs(calls == 0L ? 0D : stats.totalDurationMs() * 1D / calls);
+        vo.setTotalTokens(stats.totalTokens());
+        vo.setEstimatedCost(stats.totalCost());
         return vo;
     }
 

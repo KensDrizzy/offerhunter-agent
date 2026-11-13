@@ -1,0 +1,549 @@
+[
+  {
+    "sourceId": "JD-001",
+    "scenario": "SINGLE_LONG_JD",
+    "simulateBatchTruncate": false,
+    "rawText": "【字节跳动2026届秋招正式批】公司类型：互联网民企；岗位：后端开发工程师-抖音电商；工作地点：上海、杭州；薪资范围：25k-40k；学历要求：本科及以上；工作经验：2026届应届生；技术要求：熟悉Java、Go、MySQL、Redis、微服务与高并发架构；内推码：BYTE26A；截止日期：2026年11月30日；投递链接：https://jobs.bytedance.com/campus/position/8001",
+    "expectedItems": [
+      {
+        "companyName": "字节跳动",
+        "companyType": "民企",
+        "jobLocation": "上海、杭州",
+        "recruitmentType": "秋招",
+        "position": "后端开发工程师-抖音电商",
+        "salary": "25k-40k",
+        "education": "本科",
+        "experience": "应届生",
+        "relatedLink": "https://jobs.bytedance.com/campus/position/8001",
+        "internalReferralCode": "BYTE26A"
+      }
+    ]
+  },
+  {
+    "sourceId": "JD-002",
+    "scenario": "SINGLE_LONG_JD",
+    "simulateBatchTruncate": false,
+    "rawText": "【阿里云智能集团社招】岗位：AI应用研发工程师（百炼平台）；地点：杭州；薪资：30k-50k；学历要求：硕士及以上；经验要求：3-5年；职责描述：负责企业级智能体运行时、Spring AI与LangGraph工作流引擎研发，熟悉Java 21、向量检索与大模型评测体系；投递入口：https://careers.aliyun.com/off-campus/position/9002",
+    "expectedItems": [
+      {
+        "companyName": "阿里云智能集团",
+        "companyType": "民企",
+        "jobLocation": "杭州",
+        "recruitmentType": "社招",
+        "position": "AI应用研发工程师（百炼平台）",
+        "salary": "30k-50k",
+        "education": "硕士",
+        "experience": "3-5年",
+        "relatedLink": "https://careers.aliyun.com/off-campus/position/9002",
+        "internalReferralCode": null
+      }
+    ]
+  },
+  {
+    "sourceId": "JD-003",
+    "scenario": "SINGLE_LONG_JD",
+    "simulateBatchTruncate": false,
+    "rawText": "【腾讯微信事业群2027届暑期实习】岗位：后台开发实习生（微信支付）；工作城市：深圳；实习薪资：6k-9k；学历要求：本科；对象：2027届毕业生；要求扎实掌握C++/Go/Java任一语言，理解网络编程与分布式事务；内推码：WX2027；网申地址：https://join.qq.com/post/3003",
+    "expectedItems": [
+      {
+        "companyName": "腾讯",
+        "companyType": "民企",
+        "jobLocation": "深圳",
+        "recruitmentType": "实习",
+        "position": "后台开发实习生（微信支付）",
+        "salary": "6k-9k",
+        "education": "本科",
+        "experience": "实习",
+        "relatedLink": "https://join.qq.com/post/3003",
+        "internalReferralCode": "WX2027"
+      }
+    ]
+  },
+  {
+    "sourceId": "JD-004",
+    "scenario": "SINGLE_LONG_JD",
+    "simulateBatchTruncate": false,
+    "rawText": "【中国工商银行软件开发中心2026校园招聘】企业性质：国有商业银行（国企）；招聘岗位：后端研发工程师；工作地点：北京、上海、广州、成都；薪资待遇：18k-26k；学历：硕士研究生及以上；面向2026届应届毕业生，熟悉Java、Spring Boot、分布式数据库；报名网址：https://job.icbc.com.cn/campus/4004",
+    "expectedItems": [
+      {
+        "companyName": "中国工商银行软件开发中心",
+        "companyType": "国企",
+        "jobLocation": "北京、上海、广州、成都",
+        "recruitmentType": "校招",
+        "position": "后端研发工程师",
+        "salary": "18k-26k",
+        "education": "硕士",
+        "experience": "应届生",
+        "relatedLink": "https://job.icbc.com.cn/campus/4004",
+        "internalReferralCode": null
+      }
+    ]
+  },
+  {
+    "sourceId": "JD-005",
+    "scenario": "SINGLE_LONG_JD",
+    "simulateBatchTruncate": false,
+    "rawText": "【美团核心本地商业社招】职位：搜索推荐引擎研发工程师；地点：北京；月薪：35k-55k；学历：本科；经验：3-5年；熟悉Lucene内核、BM25倒排索引、HNSW向量检索与多路召回重排；投递地址：https://zhaopin.meituan.com/web/position/5005",
+    "expectedItems": [
+      {
+        "companyName": "美团",
+        "companyType": "民企",
+        "jobLocation": "北京",
+        "recruitmentType": "社招",
+        "position": "搜索推荐引擎研发工程师",
+        "salary": "35k-55k",
+        "education": "本科",
+        "experience": "3-5年",
+        "relatedLink": "https://zhaopin.meituan.com/web/position/5005",
+        "internalReferralCode": null
+      }
+    ]
+  },
+  {
+    "sourceId": "JD-006",
+    "scenario": "SINGLE_LONG_JD",
+    "simulateBatchTruncate": false,
+    "rawText": "【华为云计算技术有限公司2026秋招提前批】岗位：AI大模型算法工程师；地点：深圳、东莞、西安；薪资：28k-45k；学历要求：博士或优秀硕士；经验：应届生；熟悉PyTorch、RAG检索增强与强化学习微调；官网投递：https://career.huawei.com/reccampportal/6006",
+    "expectedItems": [
+      {
+        "companyName": "华为云计算技术有限公司",
+        "companyType": "民企",
+        "jobLocation": "深圳、东莞、西安",
+        "recruitmentType": "秋招",
+        "position": "AI大模型算法工程师",
+        "salary": "28k-45k",
+        "education": "博士",
+        "experience": "应届生",
+        "relatedLink": "https://career.huawei.com/reccampportal/6006",
+        "internalReferralCode": null
+      }
+    ]
+  },
+  {
+    "sourceId": "JD-007",
+    "scenario": "SINGLE_LONG_JD",
+    "simulateBatchTruncate": false,
+    "rawText": "【蚂蚁集团数字科技事业群社招】职位：资深Java架构师；城市：杭州、上海；薪资：40k-65k；学历：本科；工作年限：5年以上；负责金融级高可用账本、分布式事务与多租户隔离架构设计；投递链接：https://talent.antgroup.com/off-campus/7007",
+    "expectedItems": [
+      {
+        "companyName": "蚂蚁集团",
+        "companyType": "民企",
+        "jobLocation": "杭州、上海",
+        "recruitmentType": "社招",
+        "position": "资深Java架构师",
+        "salary": "40k-65k",
+        "education": "本科",
+        "experience": "5年以上",
+        "relatedLink": "https://talent.antgroup.com/off-campus/7007",
+        "internalReferralCode": null
+      }
+    ]
+  },
+  {
+    "sourceId": "JD-008",
+    "scenario": "SINGLE_LONG_JD",
+    "simulateBatchTruncate": false,
+    "rawText": "【中国移动云能力中心（移动云）2026春招】单位性质：央企；岗位：云原生开发工程师；工作地点：苏州；薪资范围：16k-24k；学历：硕士；经验：应届生；熟悉Kubernetes、Docker、Go与微服务治理；内推码：CMCC88；投递地址：https://job.10086.cn/personal/campus/8008",
+    "expectedItems": [
+      {
+        "companyName": "中国移动云能力中心",
+        "companyType": "央企",
+        "jobLocation": "苏州",
+        "recruitmentType": "春招",
+        "position": "云原生开发工程师",
+        "salary": "16k-24k",
+        "education": "硕士",
+        "experience": "应届生",
+        "relatedLink": "https://job.10086.cn/personal/campus/8008",
+        "internalReferralCode": "CMCC88"
+      }
+    ]
+  },
+  {
+    "sourceId": "JD-009",
+    "scenario": "MULTI_JOB_DIGEST",
+    "simulateBatchTruncate": false,
+    "rawText": "【今日互联网名企校招双岗速递】1）京东集团｜Java研发工程师｜北京｜22k-34k｜本科｜应届生｜链接：https://campus.jd.com/job/901 ；2）快手科技｜推荐算法工程师｜北京｜28k-42k｜硕士｜应届生｜链接：https://campus.kuaishou.cn/job/902",
+    "expectedItems": [
+      {
+        "companyName": "京东集团",
+        "companyType": "民企",
+        "jobLocation": "北京",
+        "recruitmentType": "校招",
+        "position": "Java研发工程师",
+        "salary": "22k-34k",
+        "education": "本科",
+        "experience": "应届生",
+        "relatedLink": "https://campus.jd.com/job/901",
+        "internalReferralCode": null
+      },
+      {
+        "companyName": "快手科技",
+        "companyType": "民企",
+        "jobLocation": "北京",
+        "recruitmentType": "校招",
+        "position": "推荐算法工程师",
+        "salary": "28k-42k",
+        "education": "硕士",
+        "experience": "应届生",
+        "relatedLink": "https://campus.kuaishou.cn/job/902",
+        "internalReferralCode": null
+      }
+    ]
+  },
+  {
+    "sourceId": "JD-010",
+    "scenario": "MULTI_JOB_DIGEST",
+    "simulateBatchTruncate": false,
+    "rawText": "【长三角国企与大厂联合汇总】A. 招商银行总行信息技术部｜后端开发工程师｜上海｜20k-28k｜硕士｜应届生｜https://career.cmbchina.com/job/1001 ；B. 网易雷火｜游戏服务端开发工程师｜杭州｜25k-38k｜本科｜应届生｜内推码：LH2026｜https://leihuo.163.com/campus/1002",
+    "expectedItems": [
+      {
+        "companyName": "招商银行总行信息技术部",
+        "companyType": "国企",
+        "jobLocation": "上海",
+        "recruitmentType": "校招",
+        "position": "后端开发工程师",
+        "salary": "20k-28k",
+        "education": "硕士",
+        "experience": "应届生",
+        "relatedLink": "https://career.cmbchina.com/job/1001",
+        "internalReferralCode": null
+      },
+      {
+        "companyName": "网易雷火",
+        "companyType": "民企",
+        "jobLocation": "杭州",
+        "recruitmentType": "校招",
+        "position": "游戏服务端开发工程师",
+        "salary": "25k-38k",
+        "education": "本科",
+        "experience": "应届生",
+        "relatedLink": "https://leihuo.163.com/campus/1002",
+        "internalReferralCode": "LH2026"
+      }
+    ]
+  },
+  {
+    "sourceId": "JD-011",
+    "scenario": "MULTI_JOB_DIGEST",
+    "simulateBatchTruncate": false,
+    "rawText": "【深圳AI专场社招】岗位一：深信服科技｜安全大模型研发工程师｜深圳｜26k-40k｜硕士｜1-3年｜https://hr.sangfor.com/job/1101 ；岗位二：大疆创新｜嵌入式与边缘AI工程师｜深圳｜30k-48k｜本科｜3-5年｜https://we.dji.com/zh-CN/position/1102",
+    "expectedItems": [
+      {
+        "companyName": "深信服科技",
+        "companyType": "民企",
+        "jobLocation": "深圳",
+        "recruitmentType": "社招",
+        "position": "安全大模型研发工程师",
+        "salary": "26k-40k",
+        "education": "硕士",
+        "experience": "1-3年",
+        "relatedLink": "https://hr.sangfor.com/job/1101",
+        "internalReferralCode": null
+      },
+      {
+        "companyName": "大疆创新",
+        "companyType": "民企",
+        "jobLocation": "深圳",
+        "recruitmentType": "社招",
+        "position": "嵌入式与边缘AI工程师",
+        "salary": "30k-48k",
+        "education": "本科",
+        "experience": "3-5年",
+        "relatedLink": "https://we.dji.com/zh-CN/position/1102",
+        "internalReferralCode": null
+      }
+    ]
+  },
+  {
+    "sourceId": "JD-012",
+    "scenario": "MULTI_JOB_DIGEST",
+    "simulateBatchTruncate": false,
+    "rawText": "【小红书2026校招双通道】1. 前端开发工程师（React/Next.js）｜上海｜24k-35k｜本科｜应届生｜https://job.xiaohongshu.com/campus/1201 ；2. 大模型评测与数据工程研发｜上海｜28k-42k｜硕士｜应届生｜https://job.xiaohongshu.com/campus/1202",
+    "expectedItems": [
+      {
+        "companyName": "小红书",
+        "companyType": "民企",
+        "jobLocation": "上海",
+        "recruitmentType": "校招",
+        "position": "前端开发工程师（React/Next.js）",
+        "salary": "24k-35k",
+        "education": "本科",
+        "experience": "应届生",
+        "relatedLink": "https://job.xiaohongshu.com/campus/1201",
+        "internalReferralCode": null
+      },
+      {
+        "companyName": "小红书",
+        "companyType": "民企",
+        "jobLocation": "上海",
+        "recruitmentType": "校招",
+        "position": "大模型评测与数据工程研发",
+        "salary": "28k-42k",
+        "education": "硕士",
+        "experience": "应届生",
+        "relatedLink": "https://job.xiaohongshu.com/campus/1202",
+        "internalReferralCode": null
+      }
+    ]
+  },
+  {
+    "sourceId": "JD-013",
+    "scenario": "MULTI_JOB_DIGEST",
+    "simulateBatchTruncate": false,
+    "rawText": "【科研院所事业编专场】① 中国科学院计算技术研究所｜智能软件工程师｜北京｜18k-28k｜硕士｜应届生｜https://www.ict.ac.cn/zp/1301 ；② 之江实验室｜多模态基础模型研究员｜杭州｜30k-50k｜博士｜应届生｜https://zp.zhejianglab.com/post/1302",
+    "expectedItems": [
+      {
+        "companyName": "中国科学院计算技术研究所",
+        "companyType": "事业单位",
+        "jobLocation": "北京",
+        "recruitmentType": "校招",
+        "position": "智能软件工程师",
+        "salary": "18k-28k",
+        "education": "硕士",
+        "experience": "应届生",
+        "relatedLink": "https://www.ict.ac.cn/zp/1301",
+        "internalReferralCode": null
+      },
+      {
+        "companyName": "之江实验室",
+        "companyType": "事业单位",
+        "jobLocation": "杭州",
+        "recruitmentType": "校招",
+        "position": "多模态基础模型研究员",
+        "salary": "30k-50k",
+        "education": "博士",
+        "experience": "应届生",
+        "relatedLink": "https://zp.zhejianglab.com/post/1302",
+        "internalReferralCode": null
+      }
+    ]
+  },
+  {
+    "sourceId": "JD-014",
+    "scenario": "INCOMPLETE_NOTICE",
+    "simulateBatchTruncate": false,
+    "rawText": "【拼多多内部技术急招简讯】服务端研发工程师，工作地点上海，本科学历，1-3年经验，薪资面议，暂无公开网申链接，请联系部门HR邮箱投递。",
+    "expectedItems": [
+      {
+        "companyName": "拼多多",
+        "companyType": "民企",
+        "jobLocation": "上海",
+        "recruitmentType": "社招",
+        "position": "服务端研发工程师",
+        "salary": "面议",
+        "education": "本科",
+        "experience": "1-3年",
+        "relatedLink": null,
+        "internalReferralCode": null
+      }
+    ]
+  },
+  {
+    "sourceId": "JD-015",
+    "scenario": "INCOMPLETE_NOTICE",
+    "simulateBatchTruncate": false,
+    "rawText": "【国家电网南瑞集团校园宣讲预告】招聘电气自动化与Java后台开发岗位，地点南京，面向2026届硕士，薪资未在公告披露，网申入口：https://zhaopin.sgcc.com.cn/nari/1501",
+    "expectedItems": [
+      {
+        "companyName": "国家电网南瑞集团",
+        "companyType": "央企",
+        "jobLocation": "南京",
+        "recruitmentType": "校招",
+        "position": "电气自动化与Java后台开发",
+        "salary": null,
+        "education": "硕士",
+        "experience": "应届生",
+        "relatedLink": "https://zhaopin.sgcc.com.cn/nari/1501",
+        "internalReferralCode": null
+      }
+    ]
+  },
+  {
+    "sourceId": "JD-016",
+    "scenario": "INCOMPLETE_NOTICE",
+    "simulateBatchTruncate": false,
+    "rawText": "【米哈游日常实习】次世代引擎工具链开发实习生，坐标上海，不限学历但需熟悉C++与Python，实习津贴未注明，投递链接：https://jobs.mihoyo.com/intern/1601",
+    "expectedItems": [
+      {
+        "companyName": "米哈游",
+        "companyType": "民企",
+        "jobLocation": "上海",
+        "recruitmentType": "实习",
+        "position": "次世代引擎工具链开发实习生",
+        "salary": null,
+        "education": "不限",
+        "experience": "实习",
+        "relatedLink": "https://jobs.mihoyo.com/intern/1601",
+        "internalReferralCode": null
+      }
+    ]
+  },
+  {
+    "sourceId": "JD-017",
+    "scenario": "INCOMPLETE_NOTICE",
+    "simulateBatchTruncate": false,
+    "rawText": "【携程集团社招补录】资深测试开发工程师，上海或成都办公，22k-35k，要求本科，工作年限未写明，详情见：https://campus.ctrip.com/social/1701",
+    "expectedItems": [
+      {
+        "companyName": "携程集团",
+        "companyType": "民企",
+        "jobLocation": "上海、成都",
+        "recruitmentType": "社招",
+        "position": "资深测试开发工程师",
+        "salary": "22k-35k",
+        "education": "本科",
+        "experience": null,
+        "relatedLink": "https://campus.ctrip.com/social/1701",
+        "internalReferralCode": null
+      }
+    ]
+  },
+  {
+    "sourceId": "JD-018",
+    "scenario": "INCOMPLETE_NOTICE",
+    "simulateBatchTruncate": false,
+    "rawText": "【校园图书馆闭馆维护通知】本周六晚22:00至周日早08:00进行电力检修，请各位同学提前带好个人复习物品，本通知不含任何企业招聘信息。",
+    "expectedItems": []
+  },
+  {
+    "sourceId": "JD-019",
+    "scenario": "TRUNCATION_BATCH",
+    "simulateBatchTruncate": true,
+    "rawText": "【百度2026校招】大模型推理加速工程师｜北京｜30k-46k｜硕士｜应届生｜熟悉CUDA、TensorRT与vLLM｜内推码：BD26｜https://talent.baidu.com/jobs/1901",
+    "expectedItems": [
+      {
+        "companyName": "百度",
+        "companyType": "民企",
+        "jobLocation": "北京",
+        "recruitmentType": "校招",
+        "position": "大模型推理加速工程师",
+        "salary": "30k-46k",
+        "education": "硕士",
+        "experience": "应届生",
+        "relatedLink": "https://talent.baidu.com/jobs/1901",
+        "internalReferralCode": "BD26"
+      }
+    ]
+  },
+  {
+    "sourceId": "JD-020",
+    "scenario": "TRUNCATION_BATCH",
+    "simulateBatchTruncate": true,
+    "rawText": "【滴滴出行社招】出行交易核心Java研发工程师｜北京、杭州｜28k-45k｜本科｜3-5年｜熟悉Spring Boot、高并发状态机与分库分表｜https://talent.didiglobal.com/social/2001",
+    "expectedItems": [
+      {
+        "companyName": "滴滴出行",
+        "companyType": "民企",
+        "jobLocation": "北京、杭州",
+        "recruitmentType": "社招",
+        "position": "出行交易核心Java研发工程师",
+        "salary": "28k-45k",
+        "education": "本科",
+        "experience": "3-5年",
+        "relatedLink": "https://talent.didiglobal.com/social/2001",
+        "internalReferralCode": null
+      }
+    ]
+  },
+  {
+    "sourceId": "JD-021",
+    "scenario": "TRUNCATION_BATCH",
+    "simulateBatchTruncate": true,
+    "rawText": "【哔哩哔哩2026秋招】直播流媒体后端工程师｜上海｜22k-34k｜本科｜应届生｜熟悉Go、WebRTC与高并发网关｜内推码：BILI99｜https://jobs.bilibili.com/campus/2101",
+    "expectedItems": [
+      {
+        "companyName": "哔哩哔哩",
+        "companyType": "民企",
+        "jobLocation": "上海",
+        "recruitmentType": "秋招",
+        "position": "直播流媒体后端工程师",
+        "salary": "22k-34k",
+        "education": "本科",
+        "experience": "应届生",
+        "relatedLink": "https://jobs.bilibili.com/campus/2101",
+        "internalReferralCode": "BILI99"
+      }
+    ]
+  },
+  {
+    "sourceId": "JD-022",
+    "scenario": "TRUNCATION_BATCH",
+    "simulateBatchTruncate": true,
+    "rawText": "【蔚来汽车数字座舱社招】智能语音与多模态Agent工程师｜上海、合肥｜30k-48k｜硕士｜1-3年｜https://nio.jobs.feishu.cn/social/2201",
+    "expectedItems": [
+      {
+        "companyName": "蔚来汽车",
+        "companyType": "民企",
+        "jobLocation": "上海、合肥",
+        "recruitmentType": "社招",
+        "position": "智能语音与多模态Agent工程师",
+        "salary": "30k-48k",
+        "education": "硕士",
+        "experience": "1-3年",
+        "relatedLink": "https://nio.jobs.feishu.cn/social/2201",
+        "internalReferralCode": null
+      }
+    ]
+  },
+  {
+    "sourceId": "JD-023",
+    "scenario": "TRUNCATION_BATCH",
+    "simulateBatchTruncate": true,
+    "rawText": "【中国银联2026校园招聘】支付清算系统研发工程师｜上海｜19k-27k｜硕士｜应届生｜企业性质：央国企｜https://join.unionpay.com/campus/2301",
+    "expectedItems": [
+      {
+        "companyName": "中国银联",
+        "companyType": "央国企",
+        "jobLocation": "上海",
+        "recruitmentType": "校招",
+        "position": "支付清算系统研发工程师",
+        "salary": "19k-27k",
+        "education": "硕士",
+        "experience": "应届生",
+        "relatedLink": "https://join.unionpay.com/campus/2301",
+        "internalReferralCode": null
+      }
+    ]
+  },
+  {
+    "sourceId": "JD-024",
+    "scenario": "TRUNCATION_BATCH",
+    "simulateBatchTruncate": true,
+    "rawText": "【科大讯飞2026秋招】星火认知大模型应用开发工程师｜合肥、北京｜20k-32k｜本科｜应届生｜熟悉Java、Spring AI、RAG与MCP协议｜https://campus.iflytek.com/job/2401",
+    "expectedItems": [
+      {
+        "companyName": "科大讯飞",
+        "companyType": "民企",
+        "jobLocation": "合肥、北京",
+        "recruitmentType": "秋招",
+        "position": "星火认知大模型应用开发工程师",
+        "salary": "20k-32k",
+        "education": "本科",
+        "experience": "应届生",
+        "relatedLink": "https://campus.iflytek.com/job/2401",
+        "internalReferralCode": null
+      }
+    ]
+  },
+  {
+    "sourceId": "JD-025",
+    "scenario": "TRUNCATION_BATCH",
+    "simulateBatchTruncate": true,
+    "rawText": "【得物App社招】电商履约领域驱动Java高级开发｜上海｜30k-45k｜本科｜3-5年｜熟悉Spring Modulith、MySQL性能优化与消息幂等｜https://poizon.jobs.feishu.cn/social/2501",
+    "expectedItems": [
+      {
+        "companyName": "得物App",
+        "companyType": "民企",
+        "jobLocation": "上海",
+        "recruitmentType": "社招",
+        "position": "电商履约领域驱动Java高级开发",
+        "salary": "30k-45k",
+        "education": "本科",
+        "experience": "3-5年",
+        "relatedLink": "https://poizon.jobs.feishu.cn/social/2501",
+        "internalReferralCode": null
+      }
+    ]
+  }
+]

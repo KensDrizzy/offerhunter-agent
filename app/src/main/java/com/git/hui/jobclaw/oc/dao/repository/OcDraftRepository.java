@@ -13,6 +13,7 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -43,6 +44,7 @@ public interface OcDraftRepository extends JpaRepository<OcDraftEntity, Long>, J
      * @param state
      * @return
      */
+    @Transactional
     @Modifying(clearAutomatically = true)
     @Query(value = "update draft_oc g SET g.state = :state where g.id = :id")
     int updateStateById(@Param("id") Long id, @Param("state") Integer state);
@@ -55,10 +57,12 @@ public interface OcDraftRepository extends JpaRepository<OcDraftEntity, Long>, J
      * @param process
      * @return
      */
+    @Transactional
     @Modifying(clearAutomatically = true)
     @Query(value = "update draft_oc g SET g.toProcess = :process, g.state = :state where g.id in (:ids)")
     int updateProcessAndStateByIds(@Param("ids") List<Long> ids, @Param("process") Integer process, @Param("state") Integer state);
 
+    @Transactional
     @Modifying(clearAutomatically = true)
     @Query(value = """
             update draft_oc g
@@ -73,6 +77,7 @@ public interface OcDraftRepository extends JpaRepository<OcDraftEntity, Long>, J
             @Param("runnerType") String runnerType
     );
 
+    @Transactional
     @Modifying(clearAutomatically = true)
     @Query(value = "update draft_oc g set g.sourceId = :targetSourceId where g.sourceId = :sourceId")
     int moveSourceContext(@Param("sourceId") Long sourceId, @Param("targetSourceId") Long targetSourceId);

@@ -74,7 +74,7 @@ public class UserService implements IUserService {
         McpConfigVo configVo = new McpConfigVo(transport,
                 SpringUtil.getBean(SiteConfig.class).getWebSiteUrl() + buildUrl(),
                 mcpServerProperties.getVersion(),
-                Map.of("Authorization", "Bearer " + user.getWxId())
+                Map.of("Authorization", "Bearer jc_mcp_<请通过个人令牌接口签发安全访问令牌>")
         );
         return configVo;
     }

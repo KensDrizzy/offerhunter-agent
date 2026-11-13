@@ -1,0 +1,182 @@
+[
+  {
+    "id": "IR-001",
+    "category": "JOB_SEARCH",
+    "query": "帮我推荐几个杭州或上海的Java后端校招岗位",
+    "expectedIntent": "RECOMMEND"
+  },
+  {
+    "id": "IR-002",
+    "category": "JOB_SEARCH",
+    "query": "有什么工作适合26届计算机硕士，薪资20k以上",
+    "expectedIntent": "RECOMMEND"
+  },
+  {
+    "id": "IR-003",
+    "category": "JOB_SEARCH",
+    "query": "帮我看看最近北京央国企有什么软件开发岗",
+    "expectedIntent": "RECOMMEND"
+  },
+  {
+    "id": "IR-004",
+    "category": "JOB_SEARCH",
+    "query": "求推荐深圳的大模型应用开发实习机会",
+    "expectedIntent": "RECOMMEND"
+  },
+  {
+    "id": "IR-005",
+    "category": "COMMAND",
+    "query": "/recommend 成都 C++ 服务端",
+    "expectedIntent": "RECOMMEND"
+  },
+  {
+    "id": "IR-006",
+    "category": "JOB_SEARCH",
+    "query": "我想找广州支持双休的后端开发工作推荐",
+    "expectedIntent": "RECOMMEND"
+  },
+  {
+    "id": "IR-007",
+    "category": "COMMAND",
+    "query": "/match 10086",
+    "expectedIntent": "JOB_MATCH"
+  },
+  {
+    "id": "IR-008",
+    "category": "JOB_MATCH",
+    "query": "帮我评估一下我的简历和字节跳动后端研发岗的匹配度",
+    "expectedIntent": "JOB_MATCH"
+  },
+  {
+    "id": "IR-009",
+    "category": "JOB_MATCH",
+    "query": "诊断一下我投阿里百炼智能体开发岗还缺哪些项目经历",
+    "expectedIntent": "JOB_MATCH"
+  },
+  {
+    "id": "IR-010",
+    "category": "JOB_MATCH",
+    "query": "看看我的技术栈跟美团到店Java岗匹配得怎么样，差距在哪里",
+    "expectedIntent": "JOB_MATCH"
+  },
+  {
+    "id": "IR-011",
+    "category": "JOB_MATCH",
+    "query": "分析我与岗位1024的人岗匹配评分和能力短板",
+    "expectedIntent": "JOB_MATCH"
+  },
+  {
+    "id": "IR-012",
+    "category": "COMMAND",
+    "query": "/interview 10086",
+    "expectedIntent": "MOCK_INTERVIEW"
+  },
+  {
+    "id": "IR-013",
+    "category": "MOCK_INTERVIEW",
+    "query": "针对腾讯微信支付后端岗给我来一场模拟面试",
+    "expectedIntent": "MOCK_INTERVIEW"
+  },
+  {
+    "id": "IR-014",
+    "category": "MOCK_INTERVIEW",
+    "query": "请充当面试官围绕我的分布式锁和缓存项目深挖追问",
+    "expectedIntent": "MOCK_INTERVIEW"
+  },
+  {
+    "id": "IR-015",
+    "category": "MOCK_INTERVIEW",
+    "query": "帮我做一次字节跳动一面技术模拟面评",
+    "expectedIntent": "MOCK_INTERVIEW"
+  },
+  {
+    "id": "IR-016",
+    "category": "MOCK_INTERVIEW",
+    "query": "开始模拟面试，考察我对Spring AI和MySQL事务的掌握情况",
+    "expectedIntent": "MOCK_INTERVIEW"
+  },
+  {
+    "id": "IR-017",
+    "category": "COMMAND",
+    "query": "/collect https://jobs.bytedance.com/campus/position/7391",
+    "expectedIntent": "COLLECT"
+  },
+  {
+    "id": "IR-018",
+    "category": "JOB_COLLECT",
+    "query": "帮我从这个招聘链接抓取岗位信息录入数据库：https://careers.tencent.com/job/991",
+    "expectedIntent": "COLLECT"
+  },
+  {
+    "id": "IR-019",
+    "category": "JOB_COLLECT",
+    "query": "把下面这段公众号秋招汇总推文里的岗位信息提取到草稿箱",
+    "expectedIntent": "COLLECT"
+  },
+  {
+    "id": "IR-020",
+    "category": "JOB_COLLECT",
+    "query": "解析这份校招公告文本并采集录入职位信息",
+    "expectedIntent": "COLLECT"
+  },
+  {
+    "id": "IR-021",
+    "category": "REMINDER_SUBSCRIBE",
+    "query": "订阅上海Java校招岗位上新通知，每天早上九点推送给我",
+    "expectedIntent": "SUBSCRIBE"
+  },
+  {
+    "id": "IR-022",
+    "category": "REMINDER_SUBSCRIBE",
+    "query": "设置明天下午两点半提醒我参加蚂蚁集团二面",
+    "expectedIntent": "SUBSCRIBE"
+  },
+  {
+    "id": "IR-023",
+    "category": "COMMAND",
+    "query": "/subscribe 北京 人工智能 国企",
+    "expectedIntent": "SUBSCRIBE"
+  },
+  {
+    "id": "IR-024",
+    "category": "APPLICATION_QUERY",
+    "query": "查看我最近的投递记录和各家公司的面试进度",
+    "expectedIntent": "QUERY"
+  },
+  {
+    "id": "IR-025",
+    "category": "COMMAND",
+    "query": "/query 面试状态",
+    "expectedIntent": "QUERY"
+  },
+  {
+    "id": "IR-026",
+    "category": "PROFILE_UPDATE",
+    "query": "修改我的求职偏好：意向城市改成杭州和苏州，期望最低月薪18k",
+    "expectedIntent": "PROFILE"
+  },
+  {
+    "id": "IR-027",
+    "category": "COMMAND",
+    "query": "/profile 更新毕业年份为2027届硕士",
+    "expectedIntent": "PROFILE"
+  },
+  {
+    "id": "IR-028",
+    "category": "CHITCHAT_BOUNDARY",
+    "query": "你好呀，今天窗外天气真不错",
+    "expectedIntent": "CHAT"
+  },
+  {
+    "id": "IR-029",
+    "category": "CHITCHAT_BOUNDARY",
+    "query": "谢谢你刚才的解答，辛苦啦",
+    "expectedIntent": "CHAT"
+  },
+  {
+    "id": "IR-030",
+    "category": "CHITCHAT_BOUNDARY",
+    "query": "给我讲一个轻松一点的程序员日常笑话吧",
+    "expectedIntent": "CHAT"
+  }
+]

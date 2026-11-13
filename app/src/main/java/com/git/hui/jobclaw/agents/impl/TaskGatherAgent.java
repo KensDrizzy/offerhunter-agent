@@ -25,8 +25,12 @@ public class TaskGatherAgent extends BaseAgent {
      */
     public static final String AGENT_NAME = "task_gather";
 
+    private final OfferGatherService offerGatherService;
+
     @Autowired
-    private OfferGatherService offerGatherService;
+    public TaskGatherAgent(OfferGatherService offerGatherService) {
+        this.offerGatherService = offerGatherService;
+    }
 
     @Override
     public String agentName() {

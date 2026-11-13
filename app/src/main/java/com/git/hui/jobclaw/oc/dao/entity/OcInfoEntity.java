@@ -6,6 +6,8 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
+import jakarta.persistence.Table;
 import lombok.Data;
 import lombok.experimental.Accessors;
 import org.hibernate.annotations.DynamicUpdate;
@@ -23,6 +25,10 @@ import java.util.Date;
 // 动态更新字段
 @DynamicUpdate
 @Entity(name = "oc_info")
+@Table(name = "oc_info", indexes = {
+        @Index(name = "idx_oc_info_edu_exp", columnList = "education, experience"),
+        @Index(name = "idx_oc_info_salary", columnList = "salary_min, salary_max")
+})
 public class OcInfoEntity implements OcJobInfo {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -122,6 +128,62 @@ public class OcInfoEntity implements OcJobInfo {
      */
     @Column(name = "remarks")
     private String remarks;
+
+    /**
+     * 原始薪资描述（如 20k-35k*15、面议）
+     */
+    @Column(name = "salary", length = 128, nullable = false)
+    private String salary = "";
+
+    /**
+     * 折算月薪下限（单位：千元/K）
+     */
+    @Column(name = "salary_min")
+    private Integer salaryMin;
+
+    /**
+     * 折算月薪上限（单位：千元/K）
+     */
+    @Column(name = "salary_max")
+    private Integer salaryMax;
+
+    /**
+     * 最低学历要求
+     */
+    @Column(name = "education", length = 64, nullable = false)
+    private String education = "";
+
+    /**
+     * 工作经验要求
+     */
+    @Column(name = "experience", length = 64, nullable = false)
+    private String experience = "";
+
+    /**
+     * 逗号分隔的标准化技能与岗位标签
+     */
+    @Column(name = "tech_tags", length = 512, nullable = false)
+    private String techTags = "";
+
+    @Override
+    public String getSalary() {
+        return salary == null ? "" : salary;
+    }
+
+    @Override
+    public String getEducation() {
+        return education == null ? "" : education;
+    }
+
+    @Override
+    public String getExperience() {
+        return experience == null ? "" : experience;
+    }
+
+    @Override
+    public String getTechTags() {
+        return techTags == null ? "" : techTags;
+    }
 
     /**
      * 状态:

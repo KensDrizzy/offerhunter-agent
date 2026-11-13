@@ -82,6 +82,18 @@ public class OcVo {
      */
     private String remarks;
 
+    private String salary;
+
+    private Integer salaryMin;
+
+    private Integer salaryMax;
+
+    private String education;
+
+    private String experience;
+
+    private String techTags;
+
     /**
      * 状态:
      * -1 删除

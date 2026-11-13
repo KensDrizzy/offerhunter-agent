@@ -21,8 +21,12 @@ import java.util.Map;
 @Service
 public class DraftPublishAgent extends BaseAgent {
     public static final String AGENT_NAME = "draft_publish";
+    private final GatherService gatherService;
+
     @Autowired
-    private GatherService gatherService;
+    public DraftPublishAgent(GatherService gatherService) {
+        this.gatherService = gatherService;
+    }
 
     @Override
     public String agentName() {
