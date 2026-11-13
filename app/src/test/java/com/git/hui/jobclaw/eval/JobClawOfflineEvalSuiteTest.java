@@ -91,9 +91,7 @@ import com.git.hui.jobclaw.user.service.UserService;
 import com.git.hui.jobclaw.user.service.pay.ThirdPayHandler;
 import com.git.hui.jobclaw.web.hook.interceptor.PermissionCheckInterceptor;
 import com.git.hui.jobclaw.web.model.req.DraftOcUpdateReq;
-import com.git.hui.jobclaw.web.model.req.OcSearchReq;
 import com.git.hui.jobclaw.web.model.res.GatherVo;
-import jakarta.persistence.EntityManagerFactory;
 import org.bsc.langgraph4j.RunnableConfig;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
@@ -114,13 +112,9 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
-import org.springframework.orm.jpa.JpaTransactionManager;
-import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
-import org.springframework.orm.jpa.vendor.HibernateJpaVendorAdapter;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
@@ -129,13 +123,11 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
-import javax.sql.DataSource;
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.InputStream;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Date;
@@ -147,7 +139,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -192,53 +183,71 @@ class JobClawOfflineEvalSuiteTest {
 
     @Configuration
     @EnableTransactionManagement(proxyTargetClass = true)
-    @EnableJpaRepositories(basePackages = {
-            "com.git.hui.jobclaw.oc.dao.repository",
-            "com.git.hui.jobclaw.oc.mcp.token",
-            "com.git.hui.jobclaw.user.dao.repository",
-            "com.git.hui.jobclaw.llm.dao.repository",
-            "com.git.hui.jobclaw.agents.checkpoint",
-            "com.git.hui.jobclaw.agents.hitl",
-            "com.git.hui.jobclaw.gather.dao.repository"
-    })
     static class EvalJpaTestConfig {
 
         @Bean
-        public DataSource dataSource() {
-            DriverManagerDataSource ds = new DriverManagerDataSource();
-            ds.setDriverClassName("org.h2.Driver");
-            ds.setUrl("jdbc:h2:mem:jobclaw_v3_eval;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE");
-            ds.setUsername("sa");
-            ds.setPassword("");
-            return ds;
+        public PlatformTransactionManager transactionManager() {
+            return new InMemoryJpaRepositoryStubs.InMemoryTransactionManager();
         }
 
         @Bean
-        public LocalContainerEntityManagerFactoryBean entityManagerFactory(DataSource dataSource) {
-            LocalContainerEntityManagerFactoryBean emf = new LocalContainerEntityManagerFactoryBean();
-            emf.setDataSource(dataSource);
-            emf.setPackagesToScan(
-                    "com.git.hui.jobclaw.oc.dao.entity",
-                    "com.git.hui.jobclaw.oc.mcp.token",
-                    "com.git.hui.jobclaw.user.dao.entity",
-                    "com.git.hui.jobclaw.llm.dao.entity",
-                    "com.git.hui.jobclaw.agents.checkpoint",
-                    "com.git.hui.jobclaw.agents.hitl",
-                    "com.git.hui.jobclaw.gather.dao.entity"
-            );
-            HibernateJpaVendorAdapter adapter = new HibernateJpaVendorAdapter();
-            adapter.setGenerateDdl(true);
-            emf.setJpaVendorAdapter(adapter);
-            Properties props = new Properties();
-            props.setProperty("hibernate.hbm2ddl.auto", "create-drop");
-            props.setProperty("hibernate.dialect", "org.hibernate.dialect.H2Dialect");
-            emf.setJpaProperties(props);
-            return emf;
+        public OcRepository ocRepository() {
+            return InMemoryJpaRepositoryStubs.createOcRepository();
         }
 
         @Bean
-        public PlatformTransactionManager transactionManager(EntityManagerFactory emf) {
-            return new JpaTransactionManager(emf);
+        public OcDraftRepository ocDraftRepository() {
+            return InMemoryJpaRepositoryStubs.createOcDraftRepository();
+        }
+
+        @Bean
+        public UserJobApplicationRepository userJobApplicationRepository() {
+            return InMemoryJpaRepositoryStubs.createUserJobApplicationRepository();
+        }
+
+        @Bean
+        public McpApiTokenRepository mcpApiTokenRepository() {
+            return InMemoryJpaRepositoryStubs.createMcpApiTokenRepository();
+        }
+
+        @Bean
+        public UserQuotaAccountRepository userQuotaAccountRepository() {
+            return InMemoryJpaRepositoryStubs.createUserQuotaAccountRepository();
+        }
+
+        @Bean
+        public QuotaLedgerRepository quotaLedgerRepository() {
+            return InMemoryJpaRepositoryStubs.createQuotaLedgerRepository();
+        }
+
+        @Bean
+        public RechargeRepository rechargeRepository() {
+            return InMemoryJpaRepositoryStubs.createRechargeRepository();
+        }
+
+        @Bean
+        public LlmInvocationRepository llmInvocationRepository() {
+            return InMemoryJpaRepositoryStubs.createLlmInvocationRepository();
+        }
+
+        @Bean
+        public LlmRequestRepository llmRequestRepository() {
+            return InMemoryJpaRepositoryStubs.createLlmRequestRepository();
+        }
+
+        @Bean
+        public UserRepository userRepository() {
+            return InMemoryJpaRepositoryStubs.createUserRepository();
+        }
+
+        @Bean
+        public LangGraphCheckpointRepository langGraphCheckpointRepository() {
+            return InMemoryJpaRepositoryStubs.createLangGraphCheckpointRepository();
+        }
+
+        @Bean
+        public DraftHitlReviewRepository draftHitlReviewRepository() {
+            return InMemoryJpaRepositoryStubs.createDraftHitlReviewRepository();
         }
 
         @Bean
@@ -984,6 +993,16 @@ class JobClawOfflineEvalSuiteTest {
         McpApiTokenEntity storedToken = mcpApiTokenRepository.findById(issued.id()).orElseThrow();
         assertNotEquals(issued.rawToken(), storedToken.getTokenSha256(), "数据库严禁存储明文令牌");
         assertEquals(64, storedToken.getTokenSha256().length(), "必须存储 64 位十六进制 SHA-256 摘要");
+        assertThrows(DataIntegrityViolationException.class, () -> mcpApiTokenRepository.saveAndFlush(new McpApiTokenEntity()
+                .setUserId(7001L)
+                .setTokenName("重复摘要冲突校验")
+                .setTokenPrefix(storedToken.getTokenPrefix())
+                .setTokenSha256(storedToken.getTokenSha256())
+                .setScopes("oc:read")
+                .setRateLimitPerMin(10)
+                .setState(1)
+                .setCreateTime(new Date())
+                .setUpdateTime(new Date())), "token_sha256 唯一索引冲突必须抛出 DataIntegrityViolationException");
 
         PermissionCheckInterceptor interceptor = new PermissionCheckInterceptor(tokenService, mock(UserService.class));
         try {
@@ -1044,10 +1063,10 @@ class JobClawOfflineEvalSuiteTest {
         assertEquals(4000L, globalOverview.getTotalTokens());
     }
 
-    // AI-GENERATED AIDEV-NOTE: 校验双模 Liquibase 7 组变更集与 JPA @Lob 兼容性并打印完整量化评测报表
+    // AI-GENERATED AIDEV-NOTE: 校验 Liquibase 7 组变更集契约、唯一索引与标准 JPA @Lob 映射规范并打印量化评测报表
     @Test
     @Order(8)
-    void integration08_liquibaseDualModeXmlVerificationAndPrintSummaryReport() throws Exception {
+    void integration08_liquibaseXmlContractVerificationAndPrintSummaryReport() throws Exception {
         try (InputStream in = new ClassPathResource("db/changelog/db.changelog-master.xml").getInputStream()) {
             Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(in);
             NodeList changeSets = doc.getElementsByTagName("changeSet");
@@ -1056,6 +1075,10 @@ class JobClawOfflineEvalSuiteTest {
                     "261113_00000005", "261113_00000006", "261113_00000007"
             );
             Set<String> foundIds = new HashSet<>();
+            Set<String> foundTables = new HashSet<>();
+            Set<String> foundColumns = new HashSet<>();
+            Set<String> foundUniqueIndexes = new HashSet<>();
+
             for (int i = 0; i < changeSets.getLength(); i++) {
                 Element cs = (Element) changeSets.item(i);
                 String id = cs.getAttribute("id");
@@ -1065,10 +1088,45 @@ class JobClawOfflineEvalSuiteTest {
                     assertTrue(preList.getLength() > 0, "变更集必须声明幂等 preConditions: " + id);
                     Element pre = (Element) preList.item(0);
                     assertEquals("MARK_RAN", pre.getAttribute("onFail"), "preConditions 必须设置 onFail=MARK_RAN: " + id);
-                    assertEquals(0, cs.getElementsByTagName("sql").getLength(), "跨方言变更集严禁内嵌 MySQL 专属裸 SQL: " + id);
+
+                    NodeList createTables = cs.getElementsByTagName("createTable");
+                    for (int t = 0; t < createTables.getLength(); t++) {
+                        foundTables.add(((Element) createTables.item(t)).getAttribute("tableName"));
+                    }
+                    NodeList addColumns = cs.getElementsByTagName("addColumn");
+                    for (int t = 0; t < addColumns.getLength(); t++) {
+                        foundTables.add(((Element) addColumns.item(t)).getAttribute("tableName"));
+                    }
+                    NodeList cols = cs.getElementsByTagName("column");
+                    for (int c = 0; c < cols.getLength(); c++) {
+                        String colName = ((Element) cols.item(c)).getAttribute("name");
+                        if (colName != null && !colName.isBlank()) {
+                            foundColumns.add(colName);
+                        }
+                    }
+                    NodeList idxList = cs.getElementsByTagName("createIndex");
+                    for (int idx = 0; idx < idxList.getLength(); idx++) {
+                        Element idxEl = (Element) idxList.item(idx);
+                        if ("true".equalsIgnoreCase(idxEl.getAttribute("unique"))) {
+                            foundUniqueIndexes.add(idxEl.getAttribute("indexName"));
+                        }
+                    }
                 }
             }
             assertEquals(expectedIds, foundIds, "7 组 V3 Liquibase 变更集必须全部就位");
+            assertTrue(foundTables.containsAll(Set.of(
+                    "oc_info", "user_interest", "user_job_application", "user_quota_account",
+                    "quota_ledger", "langgraph_checkpoint", "draft_hitl_review", "mcp_api_token"
+            )), "V3 变更集必须完整覆盖全部目标业务表: " + foundTables);
+            assertTrue(foundColumns.containsAll(Set.of(
+                    "salary_min", "salary_max", "tech_tags", "last_pushed_oc_id",
+                    "version", "frozen_tokens", "biz_id", "phase",
+                    "state_json", "seq_no", "confidence_score", "token_sha256"
+            )), "V3 变更集必须包含全部关键业务列: " + foundColumns);
+            assertTrue(foundUniqueIndexes.containsAll(Set.of(
+                    "uk_user_job_app_user_oc", "uk_quota_account_user", "uk_quota_ledger_biz_phase",
+                    "uk_lg_cp_thread_cp", "uk_hitl_thread_cp", "uk_mcp_token_sha256"
+            )), "V3 变更集必须完整声明全部唯一索引契约: " + foundUniqueIndexes);
         }
 
         try (Stream<Path> walk = Files.walk(Path.of("src/main/java"))) {
@@ -1081,7 +1139,7 @@ class JobClawOfflineEvalSuiteTest {
                         }
                     })
                     .toList();
-            assertTrue(badEntities.isEmpty(), "JPA 实体严禁硬编码 LONGTEXT 以保持 H2 双模兼容: " + badEntities);
+            assertTrue(badEntities.isEmpty(), "统一使用标准 @Lob 映射大文本字段: " + badEntities);
         }
 
         String summary = String.format("""

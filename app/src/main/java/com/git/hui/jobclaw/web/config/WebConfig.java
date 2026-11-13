@@ -2,14 +2,9 @@ package com.git.hui.jobclaw.web.config;
 
 import com.git.hui.jobclaw.core.utils.SpringUtil;
 import com.git.hui.jobclaw.web.hook.interceptor.PermissionCheckInterceptor;
-import jakarta.servlet.Servlet;
 import jakarta.servlet.http.HttpServletRequest;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
-import org.springframework.boot.web.servlet.ServletRegistrationBean;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
@@ -62,10 +57,6 @@ public class WebConfig implements WebMvcConfigurer {
                     protected Resource resolveResourceInternal(HttpServletRequest request,
                                                                String requestPath,
                                                                List<? extends Resource> locations, ResourceResolverChain chain) {
-                        if (requestPath.startsWith("h2-console")) {
-                            return null;
-                        }
-
                         for (Resource location : locations) {
                             try {
                                 Resource resource = location.createRelative(requestPath);
@@ -99,19 +90,6 @@ public class WebConfig implements WebMvcConfigurer {
         registry.addInterceptor(permissionCheckInterceptor)
                 .addPathPatterns("/api/**")
                 .excludePathPatterns("/api/wx");
-    }
-
-    @SuppressWarnings("unchecked")
-    @Bean
-    @ConditionalOnClass(name = "org.h2.server.web.JakartaWebServlet")
-    public ServletRegistrationBean<Servlet> h2Console(
-            @Value("${spring.h2.console.path:/h2-console}") String path) throws Exception {
-        Class<? extends Servlet> servletClass =
-                (Class<? extends Servlet>) Class.forName("org.h2.server.web.JakartaWebServlet");
-        ServletRegistrationBean<Servlet> registration =
-                new ServletRegistrationBean<>(servletClass.getDeclaredConstructor().newInstance(), path + "/*");
-        registration.setLoadOnStartup(1);
-        return registration;
     }
 
 }

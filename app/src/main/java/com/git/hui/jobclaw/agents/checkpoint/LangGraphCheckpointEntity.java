@@ -17,7 +17,7 @@ import java.util.Date;
 
 /**
  * LangGraph4J 状态图持久化快照实体
- * AI-GENERATED AIDEV-NOTE: 大文本列统一使用 @Lob 注解映射，兼容 H2 与 MySQL 双模启动。
+ * AI-GENERATED AIDEV-NOTE: 大文本列统一使用标准 @Lob 注解映射，交由 Liquibase 维护表结构。
  */
 @Data
 @Accessors(chain = true)

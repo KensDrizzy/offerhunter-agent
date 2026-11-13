@@ -54,28 +54,7 @@ public interface GlobalEnvConfigRepository extends JpaRepository<GlobalEnvConfig
 
 
     /**
-     * 保存或更新配置 - H2数据库版本(存在则更新,不存在则插入)
-     *
-     * @param configKey   配置键
-     * @param configValue 配置值
-     * @param configType  配置类型
-     * @param configDesc  配置描述
-     */
-    @Transactional
-    @Modifying
-    @Query(value = "MERGE INTO global_env_config (config_key, config_value, config_type, config_desc, enabled, create_time, update_time) " +
-            "KEY (config_key) " +
-            "VALUES (:configKey, :configValue, :configType, :configDesc, 1, NOW(), NOW())",
-            nativeQuery = true)
-    void saveOrUpdateConfigH2(
-            @Param("configKey") String configKey,
-            @Param("configValue") String configValue,
-            @Param("configType") String configType,
-            @Param("configDesc") String configDesc
-    );
-
-    /**
-     * 保存或更新配置 - MySQL版本(存在则更新,不存在则插入)
+     * 保存或更新配置（MySQL ON DUPLICATE KEY UPDATE 幂等写入）
      *
      * @param configKey   配置键
      * @param configValue 配置值
@@ -92,7 +71,7 @@ public interface GlobalEnvConfigRepository extends JpaRepository<GlobalEnvConfig
             "config_desc = :configDesc, " +
             "update_time = NOW()",
             nativeQuery = true)
-    void saveOrUpdateConfigMySQL(
+    void saveOrUpdateConfig(
             @Param("configKey") String configKey,
             @Param("configValue") String configValue,
             @Param("configType") String configType,

@@ -233,7 +233,7 @@
         <sqlFile dbms="mysql" endDelimiter=";" encoding="UTF-8" path="db/changelog/update_data_260917_multimodal.sql"/>
     </changeSet>
 
-    <!-- AI-GENERATED AIDEV-NOTE: V3 扩展职位结构化字段与订阅增量推送游标（兼容 H2/MySQL） -->
+    <!-- AI-GENERATED AIDEV-NOTE: V3 扩展职位结构化字段与订阅增量推送游标 -->
     <changeSet id="261113_00000001" author="Codex">
         <preConditions onFail="MARK_RAN">
             <not>

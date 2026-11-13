@@ -7,9 +7,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import javax.sql.DataSource;
-import java.sql.Connection;
-import java.sql.DatabaseMetaData;
 import java.util.List;
 
 /**
@@ -25,9 +22,6 @@ public class GlobalEnvConfigService implements EnvConfigRepository<GlobalEnvConf
     @Autowired
     private GlobalEnvConfigRepository configRepository;
 
-    @Autowired
-    private DataSource dataSource;
-
     @Override
     public List<GlobalEnvConfigEntity> findByEnabledOrderByCreateTimeAsc(Integer enabled) {
         return configRepository.findByEnabledOrderByCreateTimeAsc(enabled);
@@ -42,7 +36,7 @@ public class GlobalEnvConfigService implements EnvConfigRepository<GlobalEnvConf
     }
 
     /**
-     * 保存或更新配置(自动根据数据库类型选择合适的方法)
+     * 保存或更新配置（统一使用 MySQL ON DUPLICATE KEY UPDATE 幂等写入）
      *
      * @param configKey   配置键
      * @param configValue 配置值
@@ -52,34 +46,10 @@ public class GlobalEnvConfigService implements EnvConfigRepository<GlobalEnvConf
     @Override
     public void saveOrUpdateConfig(String configKey, String configValue, String configType, String configDesc) {
         try {
-            String dbName = getDatabaseProductName();
-
-            if (dbName.toLowerCase().contains("mysql")) {
-                log.debug("Using MySQL upsert method for config: {}", configKey);
-                configRepository.saveOrUpdateConfigMySQL(configKey, configValue, configType, configDesc);
-            } else if (dbName.toLowerCase().contains("h2")) {
-                log.debug("Using H2 upsert method for config: {}", configKey);
-                configRepository.saveOrUpdateConfigH2(configKey, configValue, configType, configDesc);
-            } else {
-                log.warn("Unknown database type: {}, trying H2 method", dbName);
-                configRepository.saveOrUpdateConfigH2(configKey, configValue, configType, configDesc);
-            }
+            configRepository.saveOrUpdateConfig(configKey, configValue, configType, configDesc);
         } catch (Exception e) {
             log.error("Failed to save or update config: {}", configKey, e);
             throw new RuntimeException("保存配置失败: " + e.getMessage(), e);
-        }
-    }
-
-    /**
-     * 获取数据库产品名称
-     */
-    private String getDatabaseProductName() {
-        try (Connection connection = dataSource.getConnection()) {
-            DatabaseMetaData metaData = connection.getMetaData();
-            return metaData.getDatabaseProductName();
-        } catch (Exception e) {
-            log.error("Failed to get database product name", e);
-            return "unknown";
         }
     }
 }
