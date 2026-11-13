@@ -1,10 +1,8 @@
 package com.git.hui.jobclaw.plugins.playwright;
 
-import com.microsoft.playwright.Browser;
-import com.microsoft.playwright.BrowserType;
 import com.microsoft.playwright.Page;
-import com.microsoft.playwright.Playwright;
-import com.microsoft.playwright.PlaywrightException;
+import com.microsoft.playwright.Response;
+import com.microsoft.playwright.options.LoadState;
 import com.microsoft.playwright.options.WaitForSelectorState;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -13,11 +11,14 @@ import org.springframework.ai.tool.annotation.ToolParam;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Objects;
+import java.util.concurrent.TimeoutException;
 
 /**
- * Browser automation tool powered by Playwright for Java.
- * Provides the AI agent with the ability to navigate web pages,
- * interact with elements, take screenshots, and extract content.
+ * 基于 BrowserContextPool 与 UrlSafetyValidator 的并发安全浏览器工具。
+ * 废弃全局单 Page 与粗粒度 synchronized 锁，遇到 SSRF 违规、403/429 或验证码特征立即返回结构化降级结果。
+ *
+ * // AI-GENERATED AIDEV-NOTE: 每次调用借用独立无痕上下文并即用即毁，支持并发抓取且不绕过验证码
  */
 public class PlaywrightBrowserTool implements AutoCloseable {
 
@@ -25,172 +26,204 @@ public class PlaywrightBrowserTool implements AutoCloseable {
 
     private static final int MAX_TEXT_LENGTH = 10_000;
 
-    private final boolean headless;
-
-    private Playwright playwright;
-    private Browser browser;
-    private Page page;
+    private final BrowserContextPool contextPool;
+    private final UrlSafetyValidator urlSafetyValidator;
 
     protected PlaywrightBrowserTool(boolean headless) {
-        this.headless = headless;
+        this(new UrlSafetyValidator(), headless,
+                BrowserContextPool.DEFAULT_MAX_CONCURRENCY,
+                BrowserContextPool.DEFAULT_TIMEOUT_MS);
     }
 
-    private synchronized Page getOrCreatePage() {
-        if (playwright == null) {
-            logger.info("Initializing Playwright...");
-            playwright = Playwright.create();
-            browser = launchBrowser();
-        }
-        if (page == null || page.isClosed()) {
-            page = browser.newPage();
-        }
-        return page;
+    public PlaywrightBrowserTool(UrlSafetyValidator validator,
+                                 boolean headless,
+                                 int maxConcurrency,
+                                 long timeoutMs) {
+        this.urlSafetyValidator = Objects.requireNonNull(validator, "UrlSafetyValidator must not be null");
+        this.contextPool = new BrowserContextPool(
+                headless,
+                maxConcurrency,
+                timeoutMs,
+                timeoutMs,
+                this.urlSafetyValidator
+        );
     }
 
-    private Browser launchBrowser() {
-        try {
-            return playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(headless));
-        } catch (PlaywrightException e) {
-            if (e.getMessage() != null && e.getMessage().contains("Executable doesn't exist")) {
-                logger.info("Chromium not found - installing. This may take a moment...");
-                try {
-                    com.microsoft.playwright.CLI.main(new String[]{"install", "chromium"});
-                } catch (Exception installEx) {
-                    throw new RuntimeException("Failed to install Chromium: " + installEx.getMessage(), installEx);
+    public PlaywrightBrowserTool(BrowserContextPool contextPool) {
+        this.contextPool = Objects.requireNonNull(contextPool, "BrowserContextPool must not be null");
+        this.urlSafetyValidator = contextPool.getUrlSafetyValidator();
+    }
+
+    public BrowserContextPool getContextPool() {
+        return contextPool;
+    }
+
+    /**
+     * 结构化抓取目标页面，供业务侧或单测直接检查降级原因码。
+     */
+    public CrawlDegradedResult extractPage(String url) {
+        UrlSafetyValidator.ValidationResult safety = urlSafetyValidator.validate(url);
+        if (!safety.allowed()) {
+            logger.warn("[Playwright] Blocked unsafe URL: {} ({})", url, safety.message());
+            return CrawlDegradedResult.degraded(url, 0, "SSRF_BLOCKED", safety.message());
+        }
+
+        try (BrowserContextPool.PooledBrowserSession session = contextPool.borrow()) {
+            Page page = session.page();
+            Response response = page.navigate(
+                    safety.normalizedUrl(),
+                    new Page.NavigateOptions().setTimeout(contextPool.getPageTimeoutMs())
+            );
+            page.waitForLoadState(LoadState.DOMCONTENTLOADED,
+                    new Page.WaitForLoadStateOptions().setTimeout(contextPool.getPageTimeoutMs()));
+
+            if (!session.blockedRequests().isEmpty()) {
+                String finalUrl = safePageUrl(page, safety.normalizedUrl());
+                UrlSafetyValidator.ValidationResult finalCheck = urlSafetyValidator.validate(finalUrl);
+                if (!finalCheck.allowed()) {
+                    return CrawlDegradedResult.degraded(url, 0, "SSRF_REDIRECT_BLOCKED", finalCheck.message());
                 }
-                return playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(headless));
             }
-            throw e;
-        }
-    }
 
-    @Tool(description = "Navigate to a URL in the browser. Returns the page title and a text summary of the page content.")
-    public synchronized String navigateTo(
-            @ToolParam(description = "The URL to navigate to") String url) {
-        try {
-            Page p = getOrCreatePage();
-            p.navigate(url);
-            p.waitForLoadState();
-            String title = p.title();
-            String text = truncate(p.innerText("body"));
-            return "Title: " + title + "\n\nContent:\n" + text;
+            int statusCode = response != null ? response.status() : 200;
+            String title = safeTitle(page);
+            String rawBody = safeInnerText(page, "body");
+
+            CrawlDegradedResult evaluated = CrawlDegradedResult.evaluateResponse(
+                    safety.normalizedUrl(), statusCode, title, rawBody);
+            if (evaluated.degraded()) {
+                return evaluated;
+            }
+            return CrawlDegradedResult.success(safety.normalizedUrl(), statusCode, title, truncate(rawBody));
+        } catch (TimeoutException e) {
+            return CrawlDegradedResult.degraded(url, 0, "POOL_BUSY_TIMEOUT", e.getMessage());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return CrawlDegradedResult.degraded(url, 0, "INTERRUPTED", "浏览器提取被中断");
         } catch (Exception e) {
-            return "Error navigating to " + url + ": " + e.getMessage();
+            if (e.getMessage() != null && e.getMessage().toLowerCase().contains("accessdenied")) {
+                return CrawlDegradedResult.degraded(url, 0, "SSRF_REDIRECT_BLOCKED",
+                        "页面跳转目标命中安全拦截策略");
+            }
+            logger.warn("[Playwright] Navigation failed for {}: {}", url, e.getMessage());
+            return CrawlDegradedResult.degraded(url, 0, "NAVIGATION_ERROR",
+                    "页面加载失败: " + e.getMessage());
         }
     }
 
-    @Tool(description = "Click an element on the current page matching the given CSS selector.")
-    public synchronized String clickElement(
-            @ToolParam(description = "CSS selector for the element to click") String selector) {
-        try {
-            Page p = getOrCreatePage();
-            p.click(selector);
-            p.waitForLoadState();
-            return "Clicked element: " + selector + "\nCurrent URL: " + p.url() + "\nTitle: " + p.title();
-        } catch (Exception e) {
-            return "Error clicking " + selector + ": " + e.getMessage();
-        }
+    @Tool(description = "Navigate to a safe HTTP/HTTPS URL in an isolated browser context. Returns page title and content, or a structured degraded notice if blocked by SSRF rules or anti-bot checks.")
+    public String navigateTo(
+            @ToolParam(description = "The HTTP/HTTPS URL to navigate to") String url) {
+        return extractPage(url).toToolOutput();
     }
 
-    @Tool(description = "Fill an input field on the current page with the given value.")
-    public synchronized String fillInput(
-            @ToolParam(description = "CSS selector for the input field") String selector,
-            @ToolParam(description = "The value to fill into the input") String value) {
-        try {
-            Page p = getOrCreatePage();
-            p.fill(selector, value);
-            return "Filled input " + selector + " with value.";
-        } catch (Exception e) {
-            return "Error filling " + selector + ": " + e.getMessage();
-        }
-    }
-
-    @Tool(description = "Extract text content from elements matching a CSS selector. Use 'body' for the full page text.")
-    public synchronized String getText(
+    @Tool(description = "Extract text content from elements matching a CSS selector on the given URL using an isolated browser context.")
+    public String getTextFromUrl(
+            @ToolParam(description = "The HTTP/HTTPS URL to open") String url,
             @ToolParam(description = "CSS selector to extract text from (use 'body' for full page)") String selector) {
-        try {
-            Page p = getOrCreatePage();
-            String text = p.innerText(selector);
-            return truncate(text);
+        UrlSafetyValidator.ValidationResult safety = urlSafetyValidator.validate(url);
+        if (!safety.allowed()) {
+            return CrawlDegradedResult.degraded(url, 0, "SSRF_BLOCKED", safety.message()).toToolOutput();
+        }
+        String targetSelector = (selector == null || selector.isBlank()) ? "body" : selector;
+        try (BrowserContextPool.PooledBrowserSession session = contextPool.borrow()) {
+            Page page = session.page();
+            Response response = page.navigate(safety.normalizedUrl(),
+                    new Page.NavigateOptions().setTimeout(contextPool.getPageTimeoutMs()));
+            page.waitForLoadState(LoadState.DOMCONTENTLOADED,
+                    new Page.WaitForLoadStateOptions().setTimeout(contextPool.getPageTimeoutMs()));
+            int statusCode = response != null ? response.status() : 200;
+            String title = safeTitle(page);
+            String bodyText = safeInnerText(page, "body");
+            CrawlDegradedResult check = CrawlDegradedResult.evaluateResponse(
+                    safety.normalizedUrl(), statusCode, title, bodyText);
+            if (check.degraded()) {
+                return check.toToolOutput();
+            }
+            if (!"body".equalsIgnoreCase(targetSelector)) {
+                page.waitForSelector(targetSelector, new Page.WaitForSelectorOptions()
+                        .setState(WaitForSelectorState.ATTACHED)
+                        .setTimeout(Math.min(5_000L, contextPool.getPageTimeoutMs())));
+                return truncate(safeInnerText(page, targetSelector));
+            }
+            return truncate(bodyText);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return CrawlDegradedResult.degraded(url, 0, "INTERRUPTED", "浏览器提取被中断").toToolOutput();
         } catch (Exception e) {
-            return "Error getting text from " + selector + ": " + e.getMessage();
+            return CrawlDegradedResult.degraded(url, 0, "EXTRACTION_ERROR", e.getMessage()).toToolOutput();
         }
     }
 
-    @Tool(description = "Take a screenshot of the current page. Returns the file path to the saved PNG image.")
-    public synchronized String takeScreenshot() {
-        try {
-            Page p = getOrCreatePage();
+    @Tool(description = "Take a full-page screenshot of a safe HTTP/HTTPS URL in an isolated browser context. Returns saved PNG file path.")
+    public String takeScreenshotOfUrl(
+            @ToolParam(description = "The HTTP/HTTPS URL to capture") String url) {
+        UrlSafetyValidator.ValidationResult safety = urlSafetyValidator.validate(url);
+        if (!safety.allowed()) {
+            return CrawlDegradedResult.degraded(url, 0, "SSRF_BLOCKED", safety.message()).toToolOutput();
+        }
+        try (BrowserContextPool.PooledBrowserSession session = contextPool.borrow()) {
+            Page page = session.page();
+            Response response = page.navigate(safety.normalizedUrl(),
+                    new Page.NavigateOptions().setTimeout(contextPool.getPageTimeoutMs()));
+            page.waitForLoadState(LoadState.DOMCONTENTLOADED,
+                    new Page.WaitForLoadStateOptions().setTimeout(contextPool.getPageTimeoutMs()));
+            int statusCode = response != null ? response.status() : 200;
+            CrawlDegradedResult check = CrawlDegradedResult.evaluateResponse(
+                    safety.normalizedUrl(), statusCode, safeTitle(page), safeInnerText(page, "body"));
+            if (check.degraded()) {
+                return check.toToolOutput();
+            }
             Path tempFile = Files.createTempFile("playwright-screenshot-", ".png");
-            p.screenshot(new Page.ScreenshotOptions().setPath(tempFile).setFullPage(true));
+            page.screenshot(new Page.ScreenshotOptions().setPath(tempFile).setFullPage(true));
             return "Screenshot saved to: " + tempFile.toAbsolutePath();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "Error taking screenshot: interrupted";
         } catch (Exception e) {
             return "Error taking screenshot: " + e.getMessage();
         }
     }
 
-    @Tool(description = "Execute JavaScript in the current page context and return the result as a string.")
-    public synchronized String evaluateJavaScript(
-            @ToolParam(description = "The JavaScript expression to evaluate") String expression) {
-        try {
-            Page p = getOrCreatePage();
-            Object result = p.evaluate(expression);
-            return result != null ? result.toString() : "null";
-        } catch (Exception e) {
-            return "Error evaluating JavaScript: " + e.getMessage();
-        }
-    }
-
-    @Tool(description = "Wait for an element matching the CSS selector to appear on the page.")
-    public synchronized String waitForSelector(
-            @ToolParam(description = "CSS selector to wait for") String selector,
-            @ToolParam(description = "Maximum time to wait in milliseconds (default 5000)") int timeoutMs) {
-        try {
-            Page p = getOrCreatePage();
-            int timeout = timeoutMs > 0 ? timeoutMs : 5000;
-            p.waitForSelector(selector, new Page.WaitForSelectorOptions()
-                    .setState(WaitForSelectorState.VISIBLE)
-                    .setTimeout(timeout));
-            return "Element " + selector + " is now visible.";
-        } catch (Exception e) {
-            return "Timeout waiting for " + selector + ": " + e.getMessage();
-        }
-    }
-
-    @Tool(description = "Close the browser session and release all resources.")
-    public synchronized String closeBrowser() {
-        try {
-            closeResources();
-            return "Browser session closed.";
-        } catch (Exception e) {
-            return "Error closing browser: " + e.getMessage();
-        }
-    }
-
     @Override
-    public synchronized void close() {
-        closeResources();
+    public void close() {
+        contextPool.close();
     }
 
-    private void closeResources() {
-        if (page != null && !page.isClosed()) {
-            page.close();
-            page = null;
+    private static String safeTitle(Page page) {
+        try {
+            return page.title();
+        } catch (Exception e) {
+            return "";
         }
-        if (browser != null && browser.isConnected()) {
-            browser.close();
-            browser = null;
+    }
+
+    private static String safeInnerText(Page page, String selector) {
+        try {
+            return page.innerText(selector);
+        } catch (Exception e) {
+            return "";
         }
-        if (playwright != null) {
-            playwright.close();
-            playwright = null;
+    }
+
+    private static String safePageUrl(Page page, String fallback) {
+        try {
+            String current = page.url();
+            return (current == null || current.isBlank()) ? fallback : current;
+        } catch (Exception e) {
+            return fallback;
         }
     }
 
     private static String truncate(String text) {
-        if (text == null) return "";
-        if (text.length() <= MAX_TEXT_LENGTH) return text;
-        return text.substring(0, MAX_TEXT_LENGTH) + "\n\n[Content truncated - " + text.length() + " total characters]";
+        if (text == null) {
+            return "";
+        }
+        if (text.length() <= MAX_TEXT_LENGTH) {
+            return text;
+        }
+        return text.substring(0, MAX_TEXT_LENGTH)
+                + "\n\n[Content truncated - " + text.length() + " total characters]";
     }
 
     public static Builder builder() {
@@ -200,14 +233,32 @@ public class PlaywrightBrowserTool implements AutoCloseable {
     public static class Builder {
 
         private boolean headless = true;
+        private int maxConcurrency = BrowserContextPool.DEFAULT_MAX_CONCURRENCY;
+        private long timeoutMs = BrowserContextPool.DEFAULT_TIMEOUT_MS;
+        private UrlSafetyValidator validator = new UrlSafetyValidator();
 
         public Builder headless(boolean headless) {
             this.headless = headless;
             return this;
         }
 
+        public Builder maxConcurrency(int maxConcurrency) {
+            this.maxConcurrency = maxConcurrency;
+            return this;
+        }
+
+        public Builder timeoutMs(long timeoutMs) {
+            this.timeoutMs = timeoutMs;
+            return this;
+        }
+
+        public Builder urlSafetyValidator(UrlSafetyValidator validator) {
+            this.validator = Objects.requireNonNull(validator);
+            return this;
+        }
+
         public PlaywrightBrowserTool build() {
-            return new PlaywrightBrowserTool(headless);
+            return new PlaywrightBrowserTool(validator, headless, maxConcurrency, timeoutMs);
         }
     }
 }
