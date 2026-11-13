@@ -16,6 +16,8 @@
         <module>identity-collector-agent</module>
         <module>job-fetch-agent</module>
         <module>job-recommend-agent</module>
+        <module>job-match-agent</module>
+        <module>mock-interview-agent</module>
     </modules>
 
     <properties>
