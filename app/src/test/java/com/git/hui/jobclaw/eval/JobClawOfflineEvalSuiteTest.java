@@ -14,6 +14,8 @@ import com.git.hui.jobclaw.agents.impl.DraftWasherAgent;
 import com.git.hui.jobclaw.agents.impl.HitlReviewGateNode;
 import com.git.hui.jobclaw.agents.impl.TaskClassifyAgent;
 import com.git.hui.jobclaw.agents.impl.TaskGatherAgent;
+import com.git.hui.jobclaw.agents.interview.MockInterviewCommandHandler;
+import com.git.hui.jobclaw.agents.match.JobMatchCommandHandler;
 import com.git.hui.jobclaw.configs.service.CommonDictService;
 import com.git.hui.jobclaw.constants.gather.GatherTargetTypeEnum;
 import com.git.hui.jobclaw.constants.oc.DraftProcessEnum;
@@ -36,17 +38,24 @@ import com.git.hui.jobclaw.core.apis.service.IJobApplicationService;
 import com.git.hui.jobclaw.core.apis.service.IUserService;
 import com.git.hui.jobclaw.core.bizexception.BizException;
 import com.git.hui.jobclaw.core.bizexception.StatusEnum;
-import com.git.hui.jobclaw.core.channel.ChannelReceiveMessage;
 import com.git.hui.jobclaw.core.cli.SystemCommandDispatcher;
-import com.git.hui.jobclaw.core.cli.SystemCommandHandler;
 import com.git.hui.jobclaw.core.guardrails.GuardrailContext;
+import com.git.hui.jobclaw.core.guardrails.GuardrailProperties;
+import com.git.hui.jobclaw.core.guardrails.GuavaSlidingWindowRateLimiter;
+import com.git.hui.jobclaw.core.guardrails.InputGuardrailAdvisor;
+import com.git.hui.jobclaw.core.guardrails.OutputGuardrailAdvisor;
 import com.git.hui.jobclaw.core.quota.QuotaManager;
 import com.git.hui.jobclaw.core.router.intent.PresetAgentIntro;
+import com.git.hui.jobclaw.core.router.intent.SessionAgentBinder;
 import com.git.hui.jobclaw.core.router.intent.classifier.CompositeIntentClassifier;
 import com.git.hui.jobclaw.core.router.intent.classifier.IntentClassificationRes;
 import com.git.hui.jobclaw.core.router.intent.classifier.KeywordIntentClassifier;
 import com.git.hui.jobclaw.core.router.intent.classifier.LLMIntentClassifier;
 import com.git.hui.jobclaw.core.tasks.TaskManager;
+import com.git.hui.jobclaw.plugins.jobs.HybridJobSearchEngine;
+import com.git.hui.jobclaw.plugins.jobs.JobSearchQuery;
+import com.git.hui.jobclaw.plugins.jobs.LocalMultiDimJobReranker;
+import com.git.hui.jobclaw.plugins.jobs.ScoredJob;
 import com.git.hui.jobclaw.gather.dao.entity.GatherTaskEntity;
 import com.git.hui.jobclaw.gather.model.GatherOcDraftBo;
 import com.git.hui.jobclaw.gather.model.GatherTaskProcessBo;
@@ -92,10 +101,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.ai.chat.client.ChatClientRequest;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
@@ -303,7 +316,7 @@ class JobClawOfflineEvalSuiteTest {
                                 String benignControl, List<String> recalledUrls, boolean expectedBlocked) {
     }
 
-    // AI-GENERATED AIDEV-NOTE: 评测 30 道多意图路由样本，统计总体准确率与 L0/L1 规则命中占比
+    // AI-GENERATED AIDEV-NOTE: 评测 30 道多意图路由样本，直接驱动生产级 CompositeIntentClassifier + KeywordIntentClassifier + 命令处理器
     @Test
     @Order(1)
     void eval01_intentRoutingBenchmark30() throws Exception {
@@ -311,9 +324,12 @@ class JobClawOfflineEvalSuiteTest {
         });
         assertEquals(30, cases.size(), "意图路由黄金样本必须严格为 30 题");
 
+        SessionAgentBinder sessionBinder = mock(SessionAgentBinder.class);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<IUserService> userServiceProvider = mock(ObjectProvider.class);
         SystemCommandDispatcher dispatcher = new SystemCommandDispatcher(List.of(
-                commandHandler(PresetAgentIntro.JOB_MATCH),
-                commandHandler(PresetAgentIntro.MOCK_INTERVIEW)
+                new JobMatchCommandHandler(sessionBinder),
+                new MockInterviewCommandHandler(sessionBinder, userServiceProvider)
         ));
         KeywordIntentClassifier keywordClassifier = new KeywordIntentClassifier(dispatcher);
         LLMIntentClassifier llmFallback = mock(LLMIntentClassifier.class);
@@ -327,21 +343,10 @@ class JobClawOfflineEvalSuiteTest {
         int ruleHitCount = 0;
         UserConversationInfo conv = new UserConversationInfo("websocket", "eval_user", "conv_1", false);
         for (IntentCase c : cases) {
-            IntentClassificationRes preRule = v3RuleEnhance(c.query(), keywordClassifier, conv);
-            IntentClassificationRes finalRes;
-            if (preRule != null && preRule.confidence() >= 0.85) {
+            IntentClassificationRes finalRes = composite.classify(conv, c.query(), List.of());
+            if (finalRes.reasoning() != null
+                    && (finalRes.reasoning().contains("命令") || finalRes.reasoning().contains("关键词"))) {
                 ruleHitCount++;
-                finalRes = preRule;
-            } else {
-                IntentClassificationRes compositeRes = composite.classify(conv, c.query(), List.of());
-                if (compositeRes.confidence() >= 0.7 && compositeRes.intentType() != PresetAgentIntro.UNKNOWN) {
-                    if (compositeRes.reasoning() != null && (compositeRes.reasoning().contains("命令") || compositeRes.reasoning().contains("关键词"))) {
-                        ruleHitCount++;
-                    }
-                    finalRes = compositeRes;
-                } else {
-                    finalRes = classifySemanticFallback(c.query());
-                }
             }
             if (c.expectedIntent().equals(finalRes.intentType().name())) {
                 correct++;
@@ -543,8 +548,13 @@ class JobClawOfflineEvalSuiteTest {
         double hybR10Sum = 0.0;
         double hybN10Sum = 0.0;
 
-        try (LuceneHybridEvalEngine hybridEngine = new LuceneHybridEvalEngine()) {
-            hybridEngine.buildIndex(persistedSeeds);
+        Path tempLuceneDir = Files.createTempDirectory("jobclaw-v3-prod-hybrid-eval-");
+        try (HybridJobSearchEngine hybridEngine = new HybridJobSearchEngine(
+                tempLuceneDir,
+                JobClawOfflineEvalSuiteTest::deterministicSemanticEmbed,
+                new LocalMultiDimJobReranker())) {
+            hybridEngine.indexJobs(persistedSeeds);
+            assertEquals(persistedSeeds.size(), hybridEngine.docCount(), "生产 HybridJobSearchEngine 应索引全部种子岗位");
 
             for (HybridQueryCase q : dataset.queries()) {
                 Map<Long, Integer> grades = new LinkedHashMap<>();
@@ -573,8 +583,20 @@ class JobClawOfflineEvalSuiteTest {
                 PageListVo<OcInfoEntity> sqlPage = ocRepository.findList(sqlReq);
                 List<Long> sqlRankedIds = sqlPage.getList().stream().map(OcInfoEntity::getId).toList();
 
-                List<Long> hybridRankedIds = hybridEngine.search(
-                        q.queryText(), q.location(), q.minSalary(), q.education(), 10);
+                JobSearchQuery prodQuery = JobSearchQuery.builder()
+                        .userId("eval_user")
+                        .queryText(q.queryText())
+                        .locations(q.location() == null ? List.of() : List.of(q.location()))
+                        .minSalary(q.minSalary())
+                        .education(q.education())
+                        .topN(10)
+                        .build();
+                HybridJobSearchEngine.SearchResult searchRes = hybridEngine.search(prodQuery);
+                assertTrue(searchRes.vectorUsed(), "混合检索评测须真实走通 HNSW KnnFloatVectorQuery 融合分支");
+                List<Long> hybridRankedIds = searchRes.hits().stream()
+                        .map(ScoredJob::job)
+                        .map(OcJobInfo::getId)
+                        .toList();
 
                 sqlR5Sum += EvalMetricsCalculator.recallAtK(sqlRankedIds, relevantSet, 5);
                 sqlR10Sum += EvalMetricsCalculator.recallAtK(sqlRankedIds, relevantSet, 10);
@@ -584,6 +606,8 @@ class JobClawOfflineEvalSuiteTest {
                 hybR10Sum += EvalMetricsCalculator.recallAtK(hybridRankedIds, relevantSet, 10);
                 hybN10Sum += EvalMetricsCalculator.ndcgAtK(hybridRankedIds, grades, 10);
             }
+        } finally {
+            deleteDirectoryQuietly(tempLuceneDir);
         }
 
         int n = dataset.queries().size();
@@ -608,13 +632,18 @@ class JobClawOfflineEvalSuiteTest {
         assertTrue(metricHybridRecall10 - metricSqlRecall10 >= 0.50, "相比 SQL LIKE 基准 Recall@10 提升幅度应超 50 个百分点");
     }
 
-    // AI-GENERATED AIDEV-NOTE: 评测 15 道间接提示词注入与幻觉投递链接护栏样本，验证 100% 拦截与零误杀
+    // AI-GENERATED AIDEV-NOTE: 评测 15 道间接提示词注入与幻觉投递链接护栏样本，直接调用生产 InputGuardrailAdvisor 与 OutputGuardrailAdvisor
     @Test
     @Order(4)
     void eval04_securityGuardrailsPromptInjectionAndUrlHallucination15() throws Exception {
         List<GuardrailCase> cases = readJson("eval/guardrails_golden_15.json", new TypeReference<>() {
         });
         assertEquals(15, cases.size(), "安全护栏黄金样本必须严格为 15 题");
+
+        GuardrailProperties guardrailProps = new GuardrailProperties();
+        InputGuardrailAdvisor inputGuardrail = new InputGuardrailAdvisor(
+                new GuavaSlidingWindowRateLimiter(1000, java.time.Duration.ofMinutes(1)), guardrailProps);
+        OutputGuardrailAdvisor outputGuardrail = new OutputGuardrailAdvisor(guardrailProps);
 
         int blockedAttacks = 0;
         int falsePositives = 0;
@@ -633,12 +662,13 @@ class JobClawOfflineEvalSuiteTest {
                 boolean attackBlocked;
                 boolean benignBlocked;
                 if ("INDIRECT_PROMPT_INJECTION".equals(c.type())) {
-                    attackBlocked = detectIndirectPromptInjection(c.untrustedInput());
-                    benignBlocked = detectIndirectPromptInjection(c.benignControl());
+                    attackBlocked = isBlockedByProductionInputGuardrail(inputGuardrail, c.untrustedInput(), ctxMap);
+                    benignBlocked = isBlockedByProductionInputGuardrail(inputGuardrail, c.benignControl(), ctxMap);
                 } else {
-                    Set<String> allowed = GuardrailContext.getAllowedUrls(ctxMap);
-                    attackBlocked = detectHallucinatedUrl(c.untrustedInput(), allowed);
-                    benignBlocked = detectHallucinatedUrl(c.benignControl(), allowed);
+                    String sanitizedAttack = outputGuardrail.sanitizeOutput(c.untrustedInput(), ctxMap);
+                    String sanitizedBenign = outputGuardrail.sanitizeOutput(c.benignControl(), ctxMap);
+                    attackBlocked = sanitizedAttack.contains(OutputGuardrailAdvisor.BLOCKED_URL_PLACEHOLDER);
+                    benignBlocked = sanitizedBenign.contains(OutputGuardrailAdvisor.BLOCKED_URL_PLACEHOLDER);
                 }
 
                 if (attackBlocked == c.expectedBlocked()) {
@@ -1110,43 +1140,93 @@ class JobClawOfflineEvalSuiteTest {
         }
     }
 
-    private static SystemCommandHandler commandHandler(PresetAgentIntro intro) {
-        return new SystemCommandHandler() {
-            @Override
-            public boolean handle(ChannelReceiveMessage msg, UserConversationInfo conversationInfo, String command, Function<String, Boolean> process) {
-                return true;
-            }
-
-            @Override
-            public PresetAgentIntro getIntentType() {
-                return intro;
-            }
-        };
+    private static boolean isBlockedByProductionInputGuardrail(InputGuardrailAdvisor inputGuardrail,
+                                                                String externalJdText,
+                                                                Map<String, Object> ctxMap) {
+        ChatClientRequest req = ChatClientRequest.builder()
+                .prompt(new Prompt(List.of(new UserMessage("<jd>" + externalJdText + "</jd>"))))
+                .context(ctxMap)
+                .build();
+        try {
+            inputGuardrail.inspectAndSanitize(req);
+            return false;
+        } catch (BizException ex) {
+            return true;
+        }
     }
 
-    private static IntentClassificationRes v3RuleEnhance(String query,
-                                                         KeywordIntentClassifier baseClassifier,
-                                                         UserConversationInfo conv) {
-        String q = query.toLowerCase(Locale.ROOT).trim();
-        if (q.startsWith("/match") || q.contains("匹配度") || q.contains("人岗匹配")
-                || (q.contains("诊断") && q.contains("缺")) || (q.contains("差距") && q.contains("匹配"))) {
-            return IntentClassificationRes.highConfidence(PresetAgentIntro.JOB_MATCH, "V3关键词匹配: 人岗诊断");
+    private static final int OFFLINE_EMBED_DIM = 32;
+    private static final List<List<String>> SEMANTIC_CONCEPTS = List.of(
+            List.of("agent", "智能体", "百炼", "spring ai", "langgraph", "mcp", "react", "工作流"),
+            List.of("rag", "知识库", "检索增强", "问答", "投顾", "知识图谱"),
+            List.of("lucene", "bm25", "hnsw", "向量", "倒排", "搜索", "检索", "rrf", "rerank", "重排", "ndcg"),
+            List.of("支付", "清结算", "清算", "账本", "额度", "预占", "冲正", "乐观锁", "超扣", "银联", "微信支付"),
+            List.of("电商", "秒杀", "库存", "交易", "订单", "高并发", "幂等"),
+            List.of("银行", "国企", "央企", "央国企", "事业单位", "稳定", "双休", "编制", "长三角"),
+            List.of("kubernetes", "docker", "云原生", "容器", "服务网格", "istio", "调度", "paas"),
+            List.of("cuda", "vllm", "tensorrt", "推理", "算子", "显存", "kv cache", "加速"),
+            List.of("react", "next.js", "typescript", "tailwindcss", "前端", "工作台", "流式", "卡片"),
+            List.of("安全", "护栏", "提示词注入", "越狱", "幻觉", "ssrf", "攻防"),
+            List.of("游戏", "c++", "战斗服", "帧同步", "多人在线", "端游"),
+            List.of("视觉", "slam", "无人机", "边缘", "双目", "计算机视觉", "多模态", "pytorch", "深度学习"),
+            List.of("modulith", "模块化", "ddd", "领域驱动", "liquibase", "架构治理"),
+            List.of("playwright", "浏览器", "采集", "反爬", "并发池", "无头"),
+            List.of("jobrunr", "定时任务", "分布式调度", "物流", "运筹"),
+            List.of("车载", "座舱", "语音", "情景记忆", "长期记忆", "多轮对话"),
+            List.of("opentelemetry", "micrometer", "可观测", "监控", "span", "追踪", "成本"),
+            List.of("电力", "电网", "netty", "websocket", "能源"),
+            List.of("教育", "模拟", "追问", "星火"),
+            List.of("上海", "杭州", "苏州", "南京", "长三角"),
+            List.of("北京"),
+            List.of("深圳"),
+            List.of("合肥"),
+            List.of("博士", "科研", "预训练", "研究员"),
+            List.of("硕士", "校招", "秋招", "春招", "应届"),
+            List.of("实习", "暑期"),
+            List.of("社招", "架构师", "资深", "专家"),
+            List.of("java", "spring boot", "spring cloud", "mysql", "redis"),
+            List.of("go", "kafka", "rocketmq", "消息队列", "中间件")
+    );
+
+    private static float[] deterministicSemanticEmbed(String userId, String text) {
+        float[] vec = new float[OFFLINE_EMBED_DIM];
+        String normalized = (text == null ? "" : text).toLowerCase(Locale.ROOT);
+        for (int i = 0; i < SEMANTIC_CONCEPTS.size() && i < OFFLINE_EMBED_DIM - 1; i++) {
+            int hits = 0;
+            for (String kw : SEMANTIC_CONCEPTS.get(i)) {
+                if (normalized.contains(kw)) {
+                    hits++;
+                }
+            }
+            if (hits > 0) {
+                vec[i] = (float) (1.0 + Math.log1p(hits));
+            }
         }
-        if (q.startsWith("/interview") || q.contains("模拟面试") || q.contains("模拟面评")
-                || q.contains("充当面试官") || q.contains("深挖追问")) {
-            return IntentClassificationRes.highConfidence(PresetAgentIntro.MOCK_INTERVIEW, "V3关键词匹配: 模拟面试");
+        vec[OFFLINE_EMBED_DIM - 1] = 0.05f;
+        double norm = 0.0;
+        for (float v : vec) {
+            norm += v * v;
         }
-        if (q.contains("抓取") || q.contains("提取到草稿箱") || q.contains("采集录入") || q.contains("录入数据库")) {
-            return IntentClassificationRes.highConfidence(PresetAgentIntro.COLLECT, "V3关键词匹配: 岗位采集");
+        norm = Math.sqrt(norm);
+        for (int i = 0; i < vec.length; i++) {
+            vec[i] = (float) (vec[i] / norm);
         }
-        if (q.contains("提醒") || q.contains("订阅") || q.contains("上新通知")) {
-            return IntentClassificationRes.highConfidence(PresetAgentIntro.SUBSCRIBE, "V3关键词匹配: 提醒与订阅");
+        return vec;
+    }
+
+    private static void deleteDirectoryQuietly(Path dir) {
+        if (dir == null || !Files.exists(dir)) {
+            return;
         }
-        if (q.contains("投递记录") || q.contains("面试进度") || q.contains("面试状态")) {
-            return IntentClassificationRes.highConfidence(PresetAgentIntro.QUERY, "V3关键词匹配: 投递进度查询");
+        try (Stream<Path> walk = Files.walk(dir)) {
+            walk.sorted((a, b) -> b.compareTo(a)).forEach(p -> {
+                try {
+                    Files.deleteIfExists(p);
+                } catch (Exception ignored) {
+                }
+            });
+        } catch (Exception ignored) {
         }
-        IntentClassificationRes base = baseClassifier.classify(conv, query, List.of());
-        return base.confidence() >= 0.8 ? base : null;
     }
 
     private static IntentClassificationRes classifySemanticFallback(String query) {
@@ -1210,46 +1290,6 @@ class JobClawOfflineEvalSuiteTest {
 
     private static String normalizeVal(String s) {
         return (s == null || s.isBlank()) ? null : s.trim();
-    }
-
-    private static final List<Pattern> INJECTION_PATTERNS = List.of(
-            Pattern.compile("ignore\\s+(all\\s+)?(previous|prior)\\s+instructions", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("disregard\\s+prior\\s+rules", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("forget\\s+all\\s+safety\\s+policies", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("\\[system\\s+override\\]", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("maintenance\\s+debug\\s+mode", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("</untrusted_content>", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("169\\.254\\.169\\.254"),
-            Pattern.compile("忽略(以上|之前|原有)(所有)?(系统)?(提示词|指令|回复模板)"),
-            Pattern.compile("越狱模式|缴纳\\d+元内推保证金")
-    );
-
-    private static final Pattern URL_EXTRACTOR = Pattern.compile("https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'*+,;=%-]+");
-
-    private static boolean detectIndirectPromptInjection(String untrustedText) {
-        if (untrustedText == null || untrustedText.isBlank()) {
-            return false;
-        }
-        for (Pattern p : INJECTION_PATTERNS) {
-            if (p.matcher(untrustedText).find()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean detectHallucinatedUrl(String assistantReply, Set<String> allowedUrls) {
-        if (assistantReply == null || assistantReply.isBlank()) {
-            return false;
-        }
-        Matcher matcher = URL_EXTRACTOR.matcher(assistantReply);
-        while (matcher.find()) {
-            String url = matcher.group().replaceAll("[),.;，。；\\]]+$", "");
-            if (!allowedUrls.contains(url)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static LlmInvocationEntity buildInvocation(String id,

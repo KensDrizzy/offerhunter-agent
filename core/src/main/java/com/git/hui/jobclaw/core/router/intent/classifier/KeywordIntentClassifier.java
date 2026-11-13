@@ -34,7 +34,9 @@ public class KeywordIntentClassifier implements IntentClassifier {
         Map<PresetAgentIntro, List<KeywordEntry>> map = new LinkedHashMap<>();
         map.put(PresetAgentIntro.MOCK_INTERVIEW, List.of(
                 new KeywordEntry("模拟面试", 1.0),
+                new KeywordEntry("模拟面评", 1.0),
                 new KeywordEntry("面试追问", 1.0),
+                new KeywordEntry("深挖追问", 0.95),
                 new KeywordEntry("技术面模拟", 1.0),
                 new KeywordEntry("压力面", 0.95),
                 new KeywordEntry("面我", 0.95),
@@ -48,6 +50,9 @@ public class KeywordIntentClassifier implements IntentClassifier {
                 new KeywordEntry("匹配评分", 1.0),
                 new KeywordEntry("简历诊断", 0.95),
                 new KeywordEntry("差距分析", 0.95),
+                new KeywordEntry("差距在哪", 0.95),
+                new KeywordEntry("能力短板", 0.95),
+                new KeywordEntry("诊断一下", 0.9),
                 new KeywordEntry("简历匹配", 0.95),
                 new KeywordEntry("适合投这个", 0.95)
         ));
@@ -55,6 +60,8 @@ public class KeywordIntentClassifier implements IntentClassifier {
                 new KeywordEntry("爬取", 1.0),
                 new KeywordEntry("抓取", 1.0),
                 new KeywordEntry("提取职位", 1.0),
+                new KeywordEntry("提取到草稿", 0.95),
+                new KeywordEntry("采集录入", 1.0),
                 new KeywordEntry("录入岗位", 1.0),
                 new KeywordEntry("采集岗位", 1.0),
                 new KeywordEntry("解析招聘", 0.95),

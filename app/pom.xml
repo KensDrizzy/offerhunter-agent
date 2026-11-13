@@ -94,6 +94,16 @@
             <artifactId>job-recommend-agent</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <dependency>
+            <groupId>com.git.hui.jobclaw.agents</groupId>
+            <artifactId>job-match-agent</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.git.hui.jobclaw.agents</groupId>
+            <artifactId>mock-interview-agent</artifactId>
+            <version>${project.version}</version>
+        </dependency>
 
 
         <!--   web     -->

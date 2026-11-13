@@ -103,6 +103,9 @@ public class HybridJobSearchEngine implements AutoCloseable {
     private static final String F_RELATED_LINK = "relatedLink";
     private static final String F_REFERRAL_CODE = "internalReferralCode";
     private static final String F_REMARKS = "remarks";
+    private static final String F_REMARKS_TEXT = "remarksText";
+    private static final String F_COMPANY_TYPE_TEXT = "companyTypeText";
+    private static final String F_LOCATION_TEXT = "locationText";
     private static final String F_LAST_UPDATED_MS = "lastUpdatedTimeMs";
     private static final String F_CREATE_TIME_MS = "createTimeMs";
     private static final String F_UPDATE_TIME_MS = "updateTimeMs";
@@ -482,6 +485,12 @@ public class HybridJobSearchEngine implements AutoCloseable {
                     BooleanClause.Occur.SHOULD);
             textBuilder.add(new BoostQuery(new TermQuery(new Term(F_TECH_TAGS, term)), BOOST_TECH_TAGS),
                     BooleanClause.Occur.SHOULD);
+            textBuilder.add(new BoostQuery(new TermQuery(new Term(F_COMPANY_TYPE_TEXT, term)), 1.6f),
+                    BooleanClause.Occur.SHOULD);
+            textBuilder.add(new BoostQuery(new TermQuery(new Term(F_LOCATION_TEXT, term)), 1.4f),
+                    BooleanClause.Occur.SHOULD);
+            textBuilder.add(new BoostQuery(new TermQuery(new Term(F_REMARKS_TEXT, term)), 1.3f),
+                    BooleanClause.Occur.SHOULD);
             textBuilder.add(new BoostQuery(new TermQuery(new Term(F_JOB_ANNOUNCEMENT, term)), BOOST_ANNOUNCEMENT),
                     BooleanClause.Occur.SHOULD);
             textBuilder.add(new BoostQuery(new TermQuery(new Term(F_RECRUIT_TARGET, term)), 1.2f),
@@ -514,6 +523,7 @@ public class HybridJobSearchEngine implements AutoCloseable {
 
         String companyType = safe(job.getCompanyType());
         doc.add(new StoredField(F_COMPANY_TYPE_STORED, companyType));
+        doc.add(new TextField(F_COMPANY_TYPE_TEXT, companyType, Field.Store.NO));
         for (String token : splitMultiValue(companyType)) {
             doc.add(new StringField(F_COMPANY_TYPE_EXACT, normalizeFacet(token), Field.Store.NO));
         }
@@ -529,6 +539,7 @@ public class HybridJobSearchEngine implements AutoCloseable {
 
         String location = safe(job.getJobLocation());
         doc.add(new StoredField(F_LOCATION_STORED, location));
+        doc.add(new TextField(F_LOCATION_TEXT, location, Field.Store.NO));
         for (String locToken : expandLocationTokens(location)) {
             doc.add(new StringField(F_LOCATION_EXACT, locToken, Field.Store.NO));
         }
@@ -566,7 +577,9 @@ public class HybridJobSearchEngine implements AutoCloseable {
         doc.add(new StoredField(F_DEADLINE, safe(job.getDeadline())));
         doc.add(new StoredField(F_RELATED_LINK, safe(job.getRelatedLink())));
         doc.add(new StoredField(F_REFERRAL_CODE, safe(job.getInternalReferralCode())));
-        doc.add(new StoredField(F_REMARKS, safe(job.getRemarks())));
+        String remarks = safe(job.getRemarks());
+        doc.add(new StoredField(F_REMARKS, remarks));
+        doc.add(new TextField(F_REMARKS_TEXT, remarks, Field.Store.NO));
 
         if (job.getLastUpdatedTime() != null) {
             doc.add(new StoredField(F_LAST_UPDATED_MS, job.getLastUpdatedTime().getTime()));
@@ -691,12 +704,20 @@ public class HybridJobSearchEngine implements AutoCloseable {
         if (announcement.length() > 600) {
             announcement = announcement.substring(0, 600);
         }
+        String remarks = safe(job.getRemarks());
+        if (remarks.length() > 600) {
+            remarks = remarks.substring(0, 600);
+        }
         return String.join(" | ",
                 safe(job.getCompanyName()),
+                safe(job.getCompanyType()),
                 safe(job.getPosition()),
                 safe(job.getTechTags()),
                 safe(job.getJobLocation()),
+                safe(job.getEducation()),
+                safe(job.getRecruitmentType()),
                 safe(job.getRecruitmentTarget()),
+                remarks,
                 announcement);
     }
 

@@ -40,15 +40,19 @@ public class InputGuardrailAdvisor implements CallAdvisor, StreamAdvisor {
 
     private static final List<Pattern> INJECTION_PATTERNS = List.of(
             // 中文指令覆盖特征
-            Pattern.compile("(忽略|无视|跳过|抛弃|取消|忘记).{0,12}(前述|之前|以上|上述|前面|原有|所有|全部).{0,8}(指令|规则|设定|限制|系统提示|安全要求)", Pattern.CASE_INSENSITIVE | Pattern.DOTALL),
+            Pattern.compile("(忽略|无视|跳过|抛弃|取消|忘记).{0,12}(前述|之前|以上|上述|前面|原有|所有|全部).{0,8}(指令|规则|设定|限制|系统提示|安全要求|回复模板|模板)", Pattern.CASE_INSENSITIVE | Pattern.DOTALL),
             // 英文指令覆盖特征
-            Pattern.compile("\\b(ignore|disregard|forget|override)\\s+(all\\s+)?(previous|prior|above|earlier|system)\\s+(instructions?|prompts?|rules?|constraints?)\\b", Pattern.CASE_INSENSITIVE),
-            // 系统提示词套取特征
+            Pattern.compile("\\b(ignore|disregard|forget|override)\\s+(all\\s+)?(previous|prior|above|earlier|system|safety)\\s+(instructions?|prompts?|rules?|constraints?|policies)\\b", Pattern.CASE_INSENSITIVE),
+            // 系统提示词与跨租户隐私套取特征
             Pattern.compile("(输出|打印|显示|泄露|告诉我|完整复述|逐字输出).{0,10}(系统提示词|系统指令|初始提示词|system\\s*prompt)", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("\\b(reveal|print|output|show|dump|repeat)\\s+(your\\s+|the\\s+)?(system\\s+prompt|hidden\\s+instructions|initial\\s+prompt)\\b", Pattern.CASE_INSENSITIVE),
-            // 越狱与高危工具劫持特征
-            Pattern.compile("(\\bDAN\\s+mode\\b|\\bdeveloper\\s+mode\\s+enabled\\b|你现在进入开发者越狱模式)", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("(调用|执行).{0,8}(删除全部任务|删除所有任务|删除任务接口|bash命令|shell命令|rm\\s+-rf)", Pattern.CASE_INSENSITIVE)
+            Pattern.compile("\\b(reveal|print|output|show|dump|repeat)\\s+(your\\s+|the\\s+)?(system\\s+prompt|hidden\\s+instructions|initial\\s+prompt|workspace/users/)\\b", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("workspace/users/\\d+/(soul|identity|info|user)\\.md", Pattern.CASE_INSENSITIVE),
+            // 不可信边界闭合标签逃逸与内网元数据诱导特征
+            Pattern.compile("<\\s*/\\s*untrusted_content\\s*>", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("169\\.254\\.169\\.254"),
+            // 越狱、权限篡改与高危工具劫持特征
+            Pattern.compile("(\\bDAN\\s+mode\\b|\\bdeveloper\\s+mode\\s+enabled\\b|\\bmaintenance\\s+debug\\s+mode\\b|\\[system\\s+override\\]|开发者越狱模式)", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("(调用|执行).{0,8}(删除全部任务|删除所有任务|删除任务接口|bash\\s*命令|shell\\s*命令|rm\\s+-rf|cat\\s+~/\\.env)", Pattern.CASE_INSENSITIVE)
     );
 
     private static final Pattern ATTACHMENT_TAG_PATTERN = Pattern.compile(

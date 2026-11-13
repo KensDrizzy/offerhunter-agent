@@ -100,8 +100,8 @@ public class LocalMultiDimJobReranker implements JobReranker {
         if (focusKeywords.isEmpty()) {
             return 0.5d;
         }
-        String posAndTags = (safe(job.getPosition()) + " " + safe(job.getTechTags())).toLowerCase(Locale.ROOT);
-        String announcement = safe(job.getJobAnnouncement()).toLowerCase(Locale.ROOT);
+        String posAndTags = (safe(job.getPosition()) + " " + safe(job.getTechTags()) + " " + safe(job.getCompanyName())).toLowerCase(Locale.ROOT);
+        String announcement = (safe(job.getJobAnnouncement()) + " " + safe(job.getRemarks()) + " " + safe(job.getCompanyType()) + " " + safe(job.getJobLocation())).toLowerCase(Locale.ROOT);
 
         double weightedHits = 0.0d;
         for (String kw : focusKeywords) {

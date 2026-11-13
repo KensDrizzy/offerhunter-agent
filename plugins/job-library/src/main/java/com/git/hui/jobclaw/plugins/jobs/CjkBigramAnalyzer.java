@@ -134,7 +134,14 @@ public final class CjkBigramAnalyzer extends Analyzer {
             }
             raw.sort(Comparator.comparingInt(SliceToken::startOffset)
                     .thenComparingInt(SliceToken::endOffset));
-            return raw;
+            List<SliceToken> normalized = new ArrayList<>(raw.size());
+            int prevStart = -1;
+            for (SliceToken tok : raw) {
+                int posInc = (tok.startOffset() == prevStart) ? 0 : 1;
+                normalized.add(new SliceToken(tok.term(), tok.startOffset(), tok.endOffset(), posInc));
+                prevStart = tok.startOffset();
+            }
+            return normalized;
         }
 
         private static void emitCamelSubTokens(String word, int baseOffset, List<SliceToken> out) {
