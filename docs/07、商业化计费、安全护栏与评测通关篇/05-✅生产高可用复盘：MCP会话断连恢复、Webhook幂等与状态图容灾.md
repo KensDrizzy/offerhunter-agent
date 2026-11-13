@@ -20,7 +20,7 @@ description: 以真实线上故障排障复盘视角，深度拆解求职派V3�
 
 问题就出在服务端内存里的那张 `ConcurrentHashMap` 会话表上！当后端 Java 进程重启或者请求被负载均衡转发到另一台新实例时，内存里的会话表瞬间清空；此时外部客户端检测到长连接断开，虽然会自动重连 `/sse` 拿到一个新会话，但像 Trae 这类客户端认为自己启动时已经握过手了，不会重新发送 `initialize` 和 `initialized` 报文，上来就发 `tools/list` 调工具！底层会话处理器一看 `state` 还是 `0`，当场卡在响应式信号槽（`exchangeSink.asMono()`）上死等永远不会到来的初始化信号。
 
-怎么根治这个协议状态断层？我们在求职派 V3 中提供了“无状态端点升级 + 有状态会话数据库重放”双保险。一方面推荐新接入客户端优先使用无状态的 Streamable HTTP 端点（`/api/mcp`），每次请求自包含无需维持内存状态；另一方面为了兼容存量 SSE 客户端，我们新建了 `mcp_client` 持久化表，在首次握手时把用户的 `sessionId`、`initInfo` 与 `notifyInfo` 原始报文落库保存。每当后续请求进入过滤器发现当前会话对象的 `state` 仍为 `0` 时，自动从数据库捞出历史握手报文原地重放：
+怎么根治这个协议状态断层？我们在求职派 V3 中提供了“无状态端点升级 + 有状态会话数据库重放”双保险。对于新接入的外部客户端，优先引导使用无状态的 Streamable HTTP 端点（`/api/mcp`），每次请求自包含且无需维持内存状态；而为了兼容存量 SSE 客户端，我们新建了 `mcp_client` 持久化表，在首次握手时把用户的 `sessionId`、`initInfo` 与 `notifyInfo` 原始报文落库保存。每当后续请求进入过滤器发现当前会话对象的 `state` 仍为 `0` 时，自动从数据库捞出历史握手报文原地重放：
 
 ```java
 if (entity != null) {
@@ -156,7 +156,7 @@ private String encodeState(Map<String, Object> state) throws IOException {
 }
 ```
 
-每走完一个图节点，当前完整状态快照都会带着递增序号（`seq_no`）写入 MySQL 或 H2 的 `langgraph_checkpoint` 表。即便机器在抓取完网页的下一秒突然断电重启，已完成的节点产物也稳稳躺在磁盘里。
+每走完一个图节点，当前完整状态快照都会带着递增序号（`seq_no`）写入 MySQL 8 的 `langgraph_checkpoint` 表。即便机器在抓取完网页的下一秒突然断电重启，已完成的节点产物也稳稳躺在数据库磁盘里。
 
 ```mermaid
 flowchart LR
@@ -216,5 +216,5 @@ sequenceDiagram
 - 攻克 MCP 服务端滚动重启与多实例部署下外部桌面客户端会话断连卡死难题，设计握手初始化报文数据库归档与未就绪状态自动重放恢复机制，配套实现 `SHA-256` 哈希令牌鉴权与分钟桶限流。
 - 排查并根治响应式异步管道跨线程用户身份偶发丢失故障，在应用启动入口注册 Project Reactor `boundedElastic` 调度池全局 `TransmittableThreadLocal` 装饰器，保障高并发线程复用下租户上下文零丢失零串号。
 - 针对微信、飞书、钉钉等外部 IM 开放平台 3~5 秒 Webhook 超时重推引发的重复推理与多倍扣费问题，在渠道基类入口设计基于“渠道+用户+消息ID”三元组的原子 `putIfAbsent` 幂等去重闸门。
-- 研发基于 MySQL/H2 的 LangGraph4J 持久化检查点保存器替代默认内存存储，采用框架原生二进制序列化加 Base64 编码保留复杂泛型元数据，消除长耗时采集任务在容器重启时的状态丢失隐患。
+- 研发基于 MySQL 8 的 LangGraph4J 持久化检查点保存器替代默认内存存储，采用框架原生二进制序列化加 Base64 编码保留复杂泛型元数据，消除长耗时采集任务在容器重启时的状态丢失隐患。
 - 构建低置信度职位清洗人机协同（Human-in-the-Loop）容灾工作流，利用 `interruptBefore` 实现待审任务非阻塞挂起释放工作线程，并通过 `updateState` 与 `resume` 原语支持跨进程重启后的原地断点续跑入库。

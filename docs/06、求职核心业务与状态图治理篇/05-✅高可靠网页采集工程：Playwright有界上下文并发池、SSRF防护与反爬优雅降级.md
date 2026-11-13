@@ -215,7 +215,7 @@ flowchart LR
 
 **项目简介**：基于 Java 21、Spring Boot 4、Spring AI 与 LangGraph4J 构建的多渠道求职辅助平台，覆盖多端 IM 接入、职位混合检索、人岗四维差距诊断、VIP 状态化模拟面试及高可靠职位采集治理。
 
-**核心技术栈**：Java 21、Spring Boot 4、Spring AI、Playwright、SHA-256、H2/MySQL、Liquibase。
+**核心技术栈**：Java 21、Spring Boot 4、Spring AI、Playwright、SHA-256、MySQL 8、Liquibase。
 
 **核心职责与量化成果**：
 

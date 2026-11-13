@@ -231,7 +231,7 @@ flowchart LR
 
 **项目简介**：基于 Java 21、Spring Boot 4、Spring AI 与 LangGraph4J 构建的多渠道求职辅助平台，集成多端 IM 接入、受控网页职位采集、混合检索推荐、人岗差距诊断、状态化模拟面试及算力配额计费能力。
 
-**核心技术栈**：Java 21、Spring Boot 4、Spring AI、Apache Lucene 9、LangGraph4J、H2/MySQL、Liquibase。
+**核心技术栈**：Java 21、Spring Boot 4、Spring AI、Apache Lucene 9、LangGraph4J、MySQL 8、Liquibase。
 
 **核心职责**：
 - 针对传统数据库多关键词 `OR LIKE` 模糊查询漏召回正文技能标签、不支持薪资数值过滤且按主键倒序错排的痛点，基于嵌入式 `Apache Lucene 9` 设计本地持久化混合检索引擎，支持启动批量建库与新岗发布事件实时增量同步。
