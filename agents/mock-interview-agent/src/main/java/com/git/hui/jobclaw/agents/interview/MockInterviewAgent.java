@@ -32,20 +32,21 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * VIP 专享状态化模拟面试追问官业务智能体。
+ * VIP 专享状态化模拟面试追问官业务 Agent。
  *
- * // AI-GENERATED AIDEV-NOTE: 绑定 MOCK_INTERVIEW 与 VIP 权限，驱动四阶段面试追问与面评。
+ * // AI-GENERATED AIDEV-NOTE: 绑定 MOCK_INTERVIEW 与 VIP 权限，驱动四阶段面试追问与复盘。
  */
 @Slf4j
 @Component
 public class MockInterviewAgent extends AbsBizAgent {
 
+    // AIDEV-NOTE: AI-GENERATED 保留多行补充经历，避免命令解析失败后丢失岗位 ID。
     private static final Pattern INTERVIEW_COMMAND_PATTERN =
-            Pattern.compile("^/interview(?:\\s+(\\d+))?(?:\\s+(.*))?$", Pattern.CASE_INSENSITIVE);
+            Pattern.compile("^/interview(?:\\s+(\\d+))?(?:\\s+(.*))?$", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
 
     private static final String DEFAULT_PROMPT = """
             你是求职派 VIP 专享状态化模拟面试追问官。
-            1. 依托 PlanNotebook 按「技术原理 -> 项目深挖 -> 场景设计 -> 综合面评」四阶段推进考察。
+            1. 依托 PlanNotebook 按「八股问答 -> 项目深挖 -> 场景设计 -> 综合复盘」四阶段推进考察。
             2. 每次只问一个具体问题，回答较浅时调用 evaluateAnswerAndAdvance 保持当前阶段追问，回答充分则推进下一阶段。
             3. 结束时调用 concludeInterviewWithScorecard 输出维度评分卡并将薄弱点写入情景记忆（weakness）。
             """;
@@ -184,7 +185,7 @@ public class MockInterviewAgent extends AbsBizAgent {
                     ? "岗位编号 " + ocId + (extraHint != null && !extraHint.isBlank() ? "（" + extraHint + "）" : "")
                     : (extraHint != null && !extraHint.isBlank() ? extraHint : "我的求职目标岗位");
             return message.toBuilder()
-                    .message("我已准备好针对" + targetDesc + "开始模拟面试，四阶段考察计划已初始化，请直接提出阶段 0（技术原理）的第一个面试问题。")
+                    .message("我已准备好针对" + targetDesc + "开始模拟面试，四阶段考察计划已初始化，请直接提出阶段 0（八股问答）的第一个面试问题。")
                     .build();
         }
 

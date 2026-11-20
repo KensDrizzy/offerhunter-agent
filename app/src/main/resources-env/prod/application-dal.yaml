@@ -1,3 +1,8 @@
+# AIDEV-NOTE: AI-GENERATED 构建环境决定开发直登权限，避免种子字典误开管理员入口。
+jobclaw:
+  runtime:
+    environment: prod
+
 spring:
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.xml

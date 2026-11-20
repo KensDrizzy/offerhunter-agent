@@ -1,6 +1,7 @@
 package com.git.hui.jobclaw.core.tools;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
 @ConfigurationProperties(prefix = "agent.tools.dynamic-discovery")
 public record DynamicToolDiscoveryProperties(
@@ -10,6 +11,8 @@ public record DynamicToolDiscoveryProperties(
         Integer candidateThreshold
 ) {
 
+    // AIDEV-NOTE: AI-GENERATED 兼容构造器存在时明确绑定 record 的完整参数。
+    @ConstructorBinding
     public DynamicToolDiscoveryProperties {
         if (enabled == null) enabled = true;
         if (maxResults == null) maxResults = 6;

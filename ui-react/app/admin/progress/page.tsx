@@ -1,5 +1,7 @@
 "use client";
 
+import { QueryFeedback } from "@/components/ui/query-feedback";
+import { useConfigLoader } from "@/hooks/useConfigLoader";
 import { useEffect, useRef, useState } from "react";
 import {
   Check,
@@ -32,7 +34,6 @@ import { useLoginUser } from "@/hooks/useLoginUser";
 interface ProgressNode {
   id: string;
   title: string;
-  description: string;
   step: number;
   icon: LucideIcon;
 }
@@ -88,35 +89,30 @@ const progressNodes: ProgressNode[] = [
   {
     id: "entry",
     title: "录入任务",
-    description: "提交职位线索与附件",
     step: 0,
     icon: FileText,
   },
   {
     id: "task_classify",
     title: "任务分类",
-    description: "识别文本、链接或文件",
     step: 1,
     icon: Layers3,
   },
   {
     id: "task_gather",
     title: "数据提取",
-    description: "抽取校招结构化字段",
     step: 2,
     icon: ScanLine,
   },
   {
     id: "draft_washer",
     title: "数据清洗",
-    description: "校验并标准化草稿",
     step: 3,
     icon: WandSparkles,
   },
   {
     id: "draft_publish",
     title: "发布上线",
-    description: "写入正式职位库",
     step: 4,
     icon: Rocket,
   },
@@ -274,9 +270,9 @@ export default function ProgressPage() {
   const { toast } = useToast();
   const { userInfo, setUserInfo } = useLoginUser();
 
-  useEffect(() => {
-    getConfigValue("gather", "GatherTargetTypeEnum").then(setTaskTypeOptions);
-  }, []);
+  const configState = useConfigLoader(() => Promise.all([
+      getConfigValue("gather", "GatherTargetTypeEnum").then(setTaskTypeOptions)
+  ]));
 
   useEffect(() => {
     const handleWindowPaste = (event: ClipboardEvent) => {
@@ -321,42 +317,42 @@ export default function ProgressPage() {
     ? {
         tone: "failed",
         label: "执行失败",
-        description: "Agent 作业异常结束，请查看执行记录中的失败原因后重启。",
+        description: "详见执行记录。",
       }
     : isRunning
       ? {
           tone: "running",
           label: "执行中",
-          description: `正在执行 ${progressNodes[currentStep]?.title || "Agent 作业"}，请等待事件流返回结果。`,
+          description: `正在执行 ${progressNodes[currentStep]?.title || "Agent 作业"}`,
         }
         : runState === 2 && completedCount >= progressNodes.length
         ? {
             tone: "success",
             label: "成功完成",
-            description: "任务已完成清洗和发布，结果已写入正式职位库。",
+            description: "已写入职位库",
           }
         : runState === 2 && gatherStats && gatherStats.total > 0 && gatherStats.actionable === 0
           ? {
               tone: "empty",
               label: "已命中既有草稿",
-              description: `本次提取 ${gatherStats.total} 条，全部与既有草稿一致，没有新增或更新，所以不进入清洗发布。`,
+              description: `提取 ${gatherStats.total} 条，均无变化，已跳过清洗发布。`,
             }
           : runState === 2 && gatherStats && gatherStats.actionable > 0
             ? {
                 tone: "empty",
                 label: "已生成草稿，未发布",
-                description: `本次新增 ${gatherStats.insert} 条、更新 ${gatherStats.update} 条，自动清洗或发布未完成，可到 Agent草稿审核。`,
+                description: `新增 ${gatherStats.insert} 条、更新 ${gatherStats.update} 条，尚未完成发布，请审核草稿。`,
               }
         : runState === 2
           ? {
               tone: "empty",
               label: "未提取到有效数据",
-              description: "Agent 正常结束，但数据提取没有返回可入库草稿，请检查采集源授权、链接或输入内容。",
+              description: "未提取到草稿，请检查来源授权或输入内容。",
             }
           : {
               tone: "idle",
               label: "待启动",
-              description: "提交职位线索后，Agent 会依次完成分类、提取、清洗和发布。",
+              description: "",
             };
 
   const getStepVisualState = (index: number): StepVisualState => {
@@ -674,8 +670,7 @@ export default function ProgressPage() {
         '{"cmd":"init", "info": "建立 SSE 链接，准备接收任务进度", "agent": "task_classify"}'
       );
       toast({
-        title: "成功",
-        description: "已提交任务，正在接收执行进度",
+        title: "已提交任务，正在接收执行进度",
       });
     } catch (error) {
       if (!newController.signal.aborted) {
@@ -717,6 +712,8 @@ export default function ProgressPage() {
     }
   };
 
+  if (configState.loading || configState.error) return <QueryFeedback {...configState} />;
+
   return (
     <div className="min-h-full">
       <div className="mx-auto max-w-[1480px] px-4 py-5 sm:px-6">
@@ -726,9 +723,6 @@ export default function ProgressPage() {
               <h2 className="text-base font-semibold text-slate-950">
                 执行进度
               </h2>
-              <p className="text-sm text-slate-500">
-                采集 · 提取 · 清洗 · 发布
-              </p>
             </div>
             <div className="flex items-center gap-3 text-sm text-slate-500">
               <span>
@@ -760,7 +754,7 @@ export default function ProgressPage() {
               <span className="h-2 w-2 rounded-full bg-current" />
               {runSummary.label}
             </span>
-            <span className="text-current/80">{runSummary.description}</span>
+            {runSummary.description && <span className="text-current/80">{runSummary.description}</span>}
           </div>
 
           <div className="mt-4 grid grid-cols-2 gap-2 min-[1100px]:grid-cols-5">
@@ -774,7 +768,7 @@ export default function ProgressPage() {
                   type="button"
                   onClick={() => setCurrentStep(index)}
                   className={cn(
-                    "min-h-[84px] last:col-span-2 min-[1100px]:last:col-span-1 rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2",
+                    "min-h-[64px] last:col-span-2 min-[1100px]:last:col-span-1 rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2",
                     stepStateClass[visualState]
                   )}
                   aria-current={visualState === "active" ? "step" : undefined}
@@ -801,9 +795,7 @@ export default function ProgressPage() {
                       0{index + 1}
                     </span>
                   </div>
-                  <p className="mt-2 text-xs leading-5 text-slate-500">
-                    {node.description}
-                  </p>
+
                   {stateInfo[index] && (
                     <p className="mt-2 line-clamp-2 whitespace-pre-line text-xs leading-5 text-emerald-700">
                       {stateInfo[index]}
@@ -819,7 +811,7 @@ export default function ProgressPage() {
           <section className="min-h-0 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
             <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
               <div className="min-w-0 flex-1 text-sm text-slate-500">
-                新建采集 · 自动选择处理方式
+                新建采集
               </div>
               <div className="flex flex-wrap items-center gap-3">
                 {selectedFile && (
@@ -942,9 +934,6 @@ export default function ProgressPage() {
                   <h2 className="text-sm font-semibold text-slate-900">
                     执行记录
                   </h2>
-                  <p className="mt-0.5 text-xs text-slate-400">
-                    实时执行记录
-                  </p>
                 </div>
                 <span className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">
                   {logs.length} 条
@@ -955,7 +944,7 @@ export default function ProgressPage() {
                 {logs.length === 0 ? (
                   <div className="flex min-h-72 flex-col items-center justify-center text-center text-slate-400">
                     <CircleDashed className="h-8 w-8" />
-                    <div className="mt-3 text-sm">提交任务后，执行进度会显示在这里</div>
+                    <div className="mt-3 text-sm">暂无执行记录</div>
                   </div>
                 ) : (
                   <div className="space-y-3">

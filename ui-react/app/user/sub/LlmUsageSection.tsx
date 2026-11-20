@@ -1,8 +1,15 @@
 "use client";
+import { QueryFeedback } from "@/components/ui/query-feedback";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 import { useEffect, useState } from "react";
 import { fetchLlmCalls, fetchLlmOverview, fetchLlmCallDetail, LlmCall, LlmCallDetail, LlmOverview } from "@/lib/api";
 
 export default function LlmUsageSection() {
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string>("");
+  const [detailError, setDetailError] = useState<string>("");
+  const [detailId, setDetailId] = useState<string>("");
   const [overview, setOverview] = useState<LlmOverview | null>(null);
   const [calls, setCalls] = useState<LlmCall[]>([]);
   const [page, setPage] = useState(1);
@@ -12,26 +19,38 @@ export default function LlmUsageSection() {
 
   const [detail, setDetail] = useState<LlmCallDetail | null>(null);
 
-  const load = (p: number) => {
-    fetchLlmOverview(false).then(setOverview);
-    fetchLlmCalls(false, p, size).then(r => { setCalls(r.list); setTotal(r.total); setPage(r.page) });
+  // AIDEV-NOTE: AI-GENERATED 查询失败不展示零用量；详情错误独立重试。
+  const load = async (p: number) => {
+    setLoading(true); setError("");
+    try {
+      const [summary, result] = await Promise.all([fetchLlmOverview(false), fetchLlmCalls(false, p, size)]);
+      setOverview(summary); setCalls(result.list); setTotal(result.total); setPage(result.page);
+    } catch (error: unknown) { setError(error instanceof Error ? error.message : "加载模型用量失败"); }
+    finally { setLoading(false); }
   };
-  useEffect(() => load(1), []);
+  const openDetail = async (id: string) => {
+    setDetailId(id); setDetailError("");
+    try { setDetail(await fetchLlmCallDetail(false, id)); }
+    catch (error: unknown) { setDetailError(error instanceof Error ? error.message : "加载调用详情失败"); }
+  };
+  useEffect(() => { void load(1); }, []);
+  const available = !loading && !error && overview;
 
   return <div className="space-y-6"><h2 className="text-xl font-bold">模型用量</h2>
-    <div className="grid grid-cols-4 gap-4">
-      <Stat label="调用次数" value={overview?.calls ?? 0} />
-      <Stat label="成功率" value={`${(overview?.successRate ?? 0).toFixed(1)}%`} />
-      <Stat label="平均耗时" value={`${(overview?.averageDurationMs ?? 0).toFixed(0)} ms`} />
-      <Stat label="预估费用" value={`$${overview?.estimatedCost ?? 0}`} />
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <Stat label="调用次数" value={available ? overview.calls : "—"} />
+      <Stat label="成功率" value={available && overview.calls ? `${overview.successRate.toFixed(1)}%` : "—"} />
+      <Stat label="平均耗时" value={available && overview.calls ? `${overview.averageDurationMs.toFixed(0)} ms` : "—"} />
+      <Stat label="预估费用" value={available && overview.estimatedCost != null ? `$${overview.estimatedCost}` : "—"} />
     </div>
 
+    {detailError && <QueryFeedback error={detailError} onRetry={() => openDetail(detailId)} />}
     <div className="overflow-x-auto">
-      <table className="w-full text-sm">
+      <table className="w-full min-w-[760px] text-sm">
         <thead><tr className="border-b text-left">
           <th className="p-2">时间</th><th>渠道</th><th>Agent</th><th>用途</th><th>状态</th><th>耗时</th><th>Token</th><th>预估费用</th><th></th>
         </tr></thead>
-        <tbody>{calls.map(c => <tr key={c.id} className="border-b cursor-pointer hover:bg-gray-50" onClick={() => fetchLlmCallDetail(false, c.id).then(setDetail)}>
+        <tbody>{(loading || error || !calls.length) && <tr><td colSpan={9}><QueryFeedback loading={loading} error={error} onRetry={() => load(page)} empty="暂无调用记录" /></td></tr>}{!loading && !error && calls.map(c => <tr key={c.id} className="border-b cursor-pointer hover:bg-gray-50" onClick={() => openDetail(c.id)}>
           <td className="p-2">{new Date(c.createTime).toLocaleString()}</td>
           <td>{c.channel || "-"}</td>
           <td>{c.agent || "-"}</td>
@@ -40,15 +59,15 @@ export default function LlmUsageSection() {
           <td>{c.durationMs} ms</td>
           <td>{c.totalTokens ?? "-"}</td>
           <td>{c.estimatedCost == null ? "-" : `$${c.estimatedCost}`}</td>
-          <td className="text-blue-500">详情</td>
+          <td><Button variant="ghost" size="sm" onClick={event => { event.stopPropagation(); void openDetail(c.id); }}>详情</Button></td>
         </tr>)}</tbody>
       </table>
     </div>
 
-    {totalPages > 1 && <div className="flex justify-center gap-2">
-      <button disabled={page <= 1} onClick={() => load(page - 1)} className="rounded border px-3 py-1 disabled:opacity-40">上一页</button>
+    {!error && totalPages > 1 && <div className="flex justify-center gap-2">
+      <button disabled={loading || page <= 1} onClick={() => load(page - 1)} className="rounded border px-3 py-1 disabled:opacity-40">上一页</button>
       <span className="px-3 py-1">{page} / {totalPages}</span>
-      <button disabled={page >= totalPages} onClick={() => load(page + 1)} className="rounded border px-3 py-1 disabled:opacity-40">下一页</button>
+      <button disabled={loading || page >= totalPages} onClick={() => load(page + 1)} className="rounded border px-3 py-1 disabled:opacity-40">下一页</button>
     </div>}
 
     {detail && <DetailModal detail={detail} onClose={() => setDetail(null)} />}
@@ -63,12 +82,7 @@ function Stat({ label, value }: { label: string; value: string | number }) {
 }
 
 function DetailModal({ detail, onClose }: { detail: LlmCallDetail; onClose: () => void }) {
-  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={onClose}>
-    <div className="max-h-[80vh] w-full max-w-2xl overflow-y-auto rounded-lg bg-white p-6 shadow-xl" onClick={e => e.stopPropagation()}>
-      <div className="mb-4 flex items-center justify-between">
-        <h3 className="text-lg font-bold">调用详情</h3>
-        <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-2xl leading-none">&times;</button>
-      </div>
+  return <Dialog open onOpenChange={open => !open && onClose()}><DialogContent aria-describedby={undefined} className="max-h-[85vh] max-w-2xl overflow-y-auto"><DialogHeader><DialogTitle>调用详情</DialogTitle></DialogHeader>
       <div className="space-y-3 text-sm">
         <Row label="渠道" value={detail.invocation.channel} />
         <Row label="Agent" value={detail.invocation.agent} />
@@ -95,11 +109,10 @@ function DetailModal({ detail, onClose }: { detail: LlmCallDetail; onClose: () =
           {r.responseSample && <div><div className="text-gray-500 mb-1">返回</div><pre className="whitespace-pre-wrap rounded bg-gray-50 p-2 text-xs max-h-40 overflow-y-auto">{r.responseSample}</pre></div>}
         </div>)}
       </>}
-    </div>
-  </div>;
+  </DialogContent></Dialog>;
 }
 
 function Row({ label, value }: { label: string; value?: string | null }) {
   if (value == null) return null;
-  return <div className="flex"><span className="w-28 shrink-0 text-gray-500">{label}</span><span>{value}</span></div>;
+  return <div className="flex"><span className="w-28 shrink-0 text-gray-500">{label}</span><span className="min-w-0 break-words">{value}</span></div>;
 }

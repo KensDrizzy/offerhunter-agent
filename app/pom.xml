@@ -50,12 +50,12 @@
         </dependency>
         <dependency>
             <groupId>com.git.hui.jobclaw.provider</groupId>
-            <artifactId>anthropic</artifactId>
+            <artifactId>gemini</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
             <groupId>com.git.hui.jobclaw.provider</groupId>
-            <artifactId>ali</artifactId>
+            <artifactId>anthropic</artifactId>
             <version>${project.version}</version>
         </dependency>
 

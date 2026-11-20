@@ -79,7 +79,7 @@ class QuotaManagerAndGuardTest {
 
         // 结算阶段：消耗 1600（先扣免费 1000，再扣 VIP 500，最后扣加油包 100），多退少补解冻 1700
         manager.settle("inv-1", 1000L, 600L, "deepseek#deepseek-chat");
-        // 重复结算与结算后冲正必须幂等无副作用
+        // 重复结算与结算后释放必须幂等无副作用
         manager.settle("inv-1", 1000L, 600L, "deepseek#deepseek-chat");
         manager.release("inv-1", "duplicate_release");
 
@@ -89,7 +89,7 @@ class QuotaManagerAndGuardTest {
         assertThat(afterSettle.addonRemaining()).isEqualTo(200L);
         assertThat(afterSettle.frozenTokens()).isZero();
 
-        // 冲正阶段：预占 150 后因异常冲正，余额全额恢复
+        // 释放阶段：预占 150 后因异常释放，余额全额恢复
         QuotaManager.QuotaTicket t2 = manager.reserve(
                 new QuotaManager.QuotaReserveReq("inv-2", "1001", "job_recommend", "deepseek#deepseek-chat", 150L));
         assertThat(t2.allowed()).isTrue();
@@ -224,7 +224,7 @@ class QuotaManagerAndGuardTest {
         assertThat(snapAfterReact.dailyRemaining()).isEqualTo(2570L);
         assertThat(snapAfterReact.frozenTokens()).isZero();
 
-        // 2. 流式调用中途抛错，验证预占冻结额度被冲正释放
+        // 2. 流式调用中途抛错，验证预占冻结额度被释放
         ChatModel failingStreamModel = new ChatModel() {
             @Override
             public ChatResponse call(Prompt prompt) {

@@ -15,9 +15,9 @@ import java.util.Locale;
 
 /**
  * 轻量级中英文混合分词器（CJK 二元切分 + ASCII 词项提取 + 驼峰子词展开）。
- * 仅依赖 lucene-core，无需外部词典包即可支持职位名称、技术栈标签与中文 JD 检索。
+ * 保留 C++、C#、.NET 等带符号技术栈词项，无需外部词典包即可支持职位名称、技术栈标签与中文 JD 检索。
  *
- * // AI-GENERATED AIDEV-NOTE: CJK 按二元重叠切分，英文数字转小写并拆分驼峰词，严守单调偏移量
+ * // AI-GENERATED AIDEV-NOTE: CJK 二元切分并保留 C++/C#/.NET 词项，严守单调偏移量
  */
 public final class CjkBigramAnalyzer extends Analyzer {
 
@@ -118,6 +118,16 @@ public final class CjkBigramAnalyzer extends Analyzer {
                             raw.add(new SliceToken(text.substring(j, j + 2), j, j + 2, 1));
                         }
                     }
+                } else if (isDotTechStart(text, i)) {
+                    int start = i;
+                    i++; // 跳过前导 '.'
+                    while (i < len && (isAsciiAlphaNum(text.charAt(i))
+                            || text.charAt(i) == '+'
+                            || text.charAt(i) == '#')) {
+                        i++;
+                    }
+                    String word = text.substring(start, i);
+                    raw.add(new SliceToken(word.toLowerCase(Locale.ROOT), start, i, 1));
                 } else if (isAsciiAlphaNum(ch)) {
                     int start = i;
                     while (i < len && (isAsciiAlphaNum(text.charAt(i))
@@ -182,10 +192,26 @@ public final class CjkBigramAnalyzer extends Analyzer {
                     || script == Character.UnicodeScript.HANGUL;
         }
 
+        private static boolean isDotTechStart(String text, int index) {
+            int len = text.length();
+            if (text.charAt(index) != '.' || index + 1 >= len || !isAsciiAlpha(text.charAt(index + 1))) {
+                return false;
+            }
+            if (index == 0 || !isAsciiAlphaNum(text.charAt(index - 1))) {
+                return true;
+            }
+            // 兼容 ASP.NET 等复合写法，将其中的 .NET 保留为独立技术栈词项
+            return index + 4 <= len
+                    && text.regionMatches(true, index, ".net", 0, 4)
+                    && (index + 4 == len || !isAsciiAlphaNum(text.charAt(index + 4)));
+        }
+
+        private static boolean isAsciiAlpha(char ch) {
+            return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+        }
+
         private static boolean isAsciiAlphaNum(char ch) {
-            return (ch >= 'a' && ch <= 'z')
-                    || (ch >= 'A' && ch <= 'Z')
-                    || (ch >= '0' && ch <= '9');
+            return isAsciiAlpha(ch) || (ch >= '0' && ch <= '9');
         }
     }
 }

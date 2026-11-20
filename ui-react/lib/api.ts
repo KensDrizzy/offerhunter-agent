@@ -1,4 +1,5 @@
 import axios from "axios";
+import type { ApplicationStage, CareerJob, JobApplication } from "@/lib/career";
 
 // 根据环境设置BASE_URL， 利用了Next.js在构建时自动设置的环境变量，在执行deploy脚本时，由于会调用 next build ，NODE_ENV会被设置为'production'
 // 本地开发时使用http://localhost:8080
@@ -9,6 +10,36 @@ const api = axios.create({
   baseURL: BASE_URL,
   timeout: 360000,
 });
+
+// AIDEV-NOTE: AI-GENERATED 求职工作台沿用登录拦截器，并校验 HTTP 200 内的业务错误码。
+function careerData<T>(response: { data: { code: number; data: T; msg?: string } }): T {
+  if (response.data.code !== 0) throw new Error(response.data.msg || "请求失败，请稍后重试。");
+  return response.data.data;
+}
+
+export async function searchCareerJobs(position: string, page: number): Promise<{ list: CareerJob[]; hasMore: boolean; total: number }> {
+  return careerData(await api.get("/api/oc/list", { params: { position, page, size: 6 } }));
+}
+
+export async function getJobApplications(): Promise<JobApplication[]> {
+  return careerData(await api.get("/api/user/applications"));
+}
+
+export async function saveJobApplication(ocId: number): Promise<JobApplication> {
+  // 保留已存在记录的阶段和备注，避免重复收藏将已投递状态重置。
+  const existing = (await getJobApplications()).find(item => item.ocId === ocId);
+  if (existing) return existing;
+  return careerData(await api.post("/api/user/applications", { ocId, stage: "SAVED" }));
+}
+
+export async function updateJobApplication(id: number, update: { stage: ApplicationStage; notes?: string }): Promise<JobApplication> {
+  return careerData(await api.put(`/api/user/applications/${id}`, update));
+}
+
+export async function deleteJobApplication(id: number): Promise<void> {
+  const deleted = careerData<boolean>(await api.delete(`/api/user/applications/${id}`));
+  if (!deleted) throw new Error("记录已不存在，请刷新看板。");
+}
 
 export interface LlmOverview { calls:number; successRate:number; averageDurationMs:number; totalTokens:number; estimatedCost:number }
 export interface LlmCall { id:string; jobClawUserId?:string; nickName?:string; channel?:string; agent?:string; operation:string; mode:string; outcome:string; durationMs:number; requestCount:number; inputTokens?:number; outputTokens?:number; totalTokens?:number; estimatedCost?:number; createTime:string }
@@ -57,6 +88,8 @@ api.interceptors.response.use(
         localStorage.removeItem("oc-user");
       }
     }
+    // AIDEV-NOTE: AI-GENERATED 保留 Axios 错误结构，界面统一展示可理解的失败原因。
+    if (axios.isAxiosError(error)) error.message = getRequestErrorMessage(error, "请求失败，请重试");
     return Promise.reject(error);
   }
 );
@@ -97,14 +130,16 @@ function getRequestErrorMessage(error: unknown, fallback: string) {
       return responseMessage;
     }
     if (error.response?.status === 403) {
-      return "无权限或登录态已失效，请使用管理员账号登录";
+      return "没有访问权限";
     }
     if (error.response?.status === 401) {
       return "登录态已失效，请重新登录";
     }
     if (error.response?.status) {
-      return `HTTP ${error.response.status}`;
+      return `请求失败（${error.response.status}），请重试`;
     }
+    if (error.code === "ECONNABORTED") return "请求超时，请重试";
+    if (error.code === "ERR_NETWORK") return "网络连接失败，请重试";
     if (!isBlankErrorMessage(error.message)) {
       return error.message;
     }
@@ -1479,10 +1514,10 @@ export interface ChannelConfig {
 
 export async function fetchDingTalkList(): Promise<ChannelConfig[]> {
   const res = await api.get("/api/dingding/list");
-  if (res.data && res.data.code === 0) {
-    return res.data.data || [];
+  if (res.data?.code === 0 && Array.isArray(res.data.data)) {
+    return res.data.data;
   }
-  return [];
+  throw new Error(res.data?.msg || "获取钉钉绑定信息失败");
 }
 
 export async function fetchDingTalkBind(params: ChannelConfig): Promise<boolean> {
@@ -1495,10 +1530,10 @@ export async function fetchDingTalkBind(params: ChannelConfig): Promise<boolean>
 
 export async function fetchFeiShuList(): Promise<ChannelConfig[]> {
   const res = await api.get("/api/feishu/list");
-  if (res.data && res.data.code === 0) {
-    return res.data.data || [];
+  if (res.data?.code === 0 && Array.isArray(res.data.data)) {
+    return res.data.data;
   }
-  return [];
+  throw new Error(res.data?.msg || "获取飞书绑定信息失败");
 }
 
 export async function fetchFeiShuBind(params: ChannelConfig): Promise<boolean> {
@@ -1515,6 +1550,21 @@ export async function fetchWeChatBindQrCode(): Promise<{ qrCode: string; qrUrl?:
     return res.data.data || { qrCode: "" };
   }
   throw new Error(res.data?.msg || "获取二维码失败");
+}
+
+export interface WeChatBindingInfo {
+  enabled: boolean;
+  accounts: WeChatAccount[];
+}
+
+// AIDEV-NOTE: AI-GENERATED 区分渠道禁用、未绑定与查询失败；拒绝 HTML 或异常数据。
+export async function fetchWeChatBindingInfo(): Promise<WeChatBindingInfo> {
+  const res = await api.get("/api/wechat/clawbot/bindings");
+  const data = res.data?.data;
+  if (res.data?.code === 0 && typeof data?.enabled === "boolean" && Array.isArray(data.accounts)) {
+    return data;
+  }
+  throw new Error(res.data?.msg || "获取微信绑定信息失败");
 }
 
 export async function fetchWeChatList(): Promise<WeChatAccount[]> {
@@ -1539,4 +1589,18 @@ export async function fetchWeChatBindStatus(qrCode: string): Promise<{ success: 
     return res.data.data || { success: false };
   }
   return { success: false, message: res.data?.msg };
+}
+
+export async function fetchDingTalkBindingInfo(): Promise<{ enabled: boolean; accounts: ChannelConfig[] }> {
+  const res = await api.get("/api/dingding/bindings");
+  const data = res.data?.data;
+  if (res.data?.code === 0 && typeof data?.enabled === "boolean" && Array.isArray(data.accounts)) return data;
+  throw new Error(res.data?.msg || "获取钉钉绑定信息失败");
+}
+
+export async function fetchFeiShuBindingInfo(): Promise<{ enabled: boolean; accounts: ChannelConfig[] }> {
+  const res = await api.get("/api/feishu/bindings");
+  const data = res.data?.data;
+  if (res.data?.code === 0 && typeof data?.enabled === "boolean" && Array.isArray(data.accounts)) return data;
+  throw new Error(res.data?.msg || "获取飞书绑定信息失败");
 }

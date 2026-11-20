@@ -20,7 +20,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -95,7 +94,7 @@ public class JobMatchTools {
         return formatJobDetail(job);
     }
 
-    @Tool(description = "结合目标岗位详情与候选人三层画像（及当前会话粘贴的简历 Markdown 摘要）执行多维人岗匹配评分与证据缺口诊断")
+    @Tool(description = "结合目标岗位详情与候选人三层画像（及当前会话粘贴的简历 Markdown 摘要）执行多维岗位匹配度诊断与证据缺口分析")
     public String diagnoseJobMatch(
             @ToolParam(description = "目标岗位编号 ocId") Long ocId,
             @ToolParam(description = "候选人在会话中补充或粘贴的简历 Markdown 摘要，若无则传空字符串", required = false)
@@ -120,7 +119,7 @@ public class JobMatchTools {
         return report.toMarkdownSummary();
     }
 
-    @Tool(description = "将目标岗位的匹配评分与差距摘要一键存入用户个人投递看板（支持 SAVED / INTERESTED / APPLIED 等阶段）")
+    @Tool(description = "将目标岗位的匹配评分与差距摘要存入个人投递看板；新记录为 SAVED，已有记录保留阶段与提醒，不传备注则保留原备注")
     public String saveToUserKanban(
             @ToolParam(description = "目标岗位编号 ocId") Long ocId,
             @ToolParam(description = "匹配综合得分(0-100)") Integer matchScore,
@@ -185,15 +184,16 @@ public class JobMatchTools {
         }
         int clampedScore = Math.max(0, Math.min(100, matchScore));
         String safeGap = (gapSummary == null || gapSummary.isBlank()) ? "待补充项目量化证据" : gapSummary.trim();
-        String safeNotes = notes == null ? "" : notes.trim();
+        String safeNotes = notes == null ? null : notes.trim();
 
+        // AIDEV-NOTE: AI-GENERATED 保存诊断不重置投递阶段，也不隐式创建两天后提醒。
         IJobApplicationService.ApplicationItem saved = applicationService.upsertApplication(
                 numericUserId,
                 ocId,
-                "SAVED",
+                null,
                 clampedScore,
                 safeGap,
-                LocalDateTime.now().plusDays(2),
+                null,
                 safeNotes
         );
         return String.format(
@@ -355,7 +355,7 @@ public class JobMatchTools {
             return "硬性条件存在明显偏差，不建议盲目主投该岗位；建议优先投递门槛匹配的同方向岗位" + referralHint + "。";
         }
         if (overallScore >= 75) {
-            return "人岗匹配度较高，建议优先定制简历摘要后立即投递" + referralHint + "，并启动针对性模拟面试。";
+            return "岗位匹配度较高，建议优先定制简历摘要后立即投递" + referralHint + "，并启动针对性模拟面试。";
         }
         if (overallScore >= 55) {
             return "具备一定基础但存在技能或量化证据短板，建议先按诊断意见补强核心项目描述后再投递" + referralHint + "。";

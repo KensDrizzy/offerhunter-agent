@@ -1,5 +1,7 @@
 "use client"
 
+import { useConfigLoader } from "@/hooks/useConfigLoader"
+import { QueryFeedback } from "@/components/ui/query-feedback"
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import type { MouseEvent as ReactMouseEvent } from "react"
@@ -545,9 +547,6 @@ function EntryContent({
   const [taskError, setTaskError] = useState<string | null>(null)
   const [reRunLoadingId, setReRunLoadingId] = useState<number | null>(null)
   const [taskColumnWidths, setTaskColumnWidths] = useState<Record<TaskColumnKey, number>>(DEFAULT_TASK_COLUMN_WIDTHS)
-  const [companyTypeOptions, setCompanyTypeOptions] = useState<GlobalConfigItemValue[]>([])
-  const [recruitmentTypeOptions, setRecruitmentTypeOptions] = useState<GlobalConfigItemValue[]>([])
-  const [recruitmentTargetOptions, setRecruitmentTargetOptions] = useState<GlobalConfigItemValue[]>([])
   const [aiModelOptions, setAiModelOptions] = useState<LlmModelOption[]>([])
   const [taskStateOptions, setTaskStateOptions] = useState<GlobalConfigItemValue[]>([])
   const [taskTypeOptions, setTaskTypeOptions] = useState<GlobalConfigItemValue[]>([])
@@ -604,38 +603,12 @@ function EntryContent({
     setUserInfo(nextUser)
   }, [setUserInfo])
 
-  useEffect(() => {
-    let active = true
+  const configState = useConfigLoader(() => ensureAdminSession().then(() => Promise.all([
+    getConfigValue("gather", "GatherTargetTypeEnum").then(value => setTaskTypeOptions(value.length > 0 ? value : FALLBACK_TASK_TYPE_OPTIONS)),
+    getConfigValue("gather", "GatherTaskStateEnum").then(setTaskStateOptions),
+    getAdminLlmProviders().then(data => setAiModelOptions(buildLlmModelOptions(data.providers))),
+  ])))
 
-    ensureAdminSession()
-      .then(() => Promise.all([
-        getConfigValue("gather", "GatherTargetTypeEnum").then((value) => {
-          if (active) setTaskTypeOptions(value.length > 0 ? value : FALLBACK_TASK_TYPE_OPTIONS)
-        }),
-        getConfigValue("gather", "GatherTaskStateEnum").then((value) => {
-          if (active) setTaskStateOptions(value)
-        }),
-        getConfigValue("oc", "CompanyTypeEnum").then((value) => {
-          if (active) setCompanyTypeOptions(value)
-        }),
-        getConfigValue("oc", "RecruitmentTypeEnum").then((value) => {
-          if (active) setRecruitmentTypeOptions(value)
-        }),
-        getConfigValue("oc", "RecruitmentTargetEnum").then((value) => {
-          if (active) setRecruitmentTargetOptions(value)
-        }),
-        getAdminLlmProviders().then((data) => {
-          if (active) setAiModelOptions(buildLlmModelOptions(data.providers))
-        }),
-      ]))
-      .catch((error: unknown) => {
-        if (active) setTaskError(getErrorMessage(error))
-      })
-
-    return () => {
-      active = false
-    }
-  }, [ensureAdminSession])
 
   useEffect(() => {
     if (taskTypeOptions.length > 0 && !aiType) {
@@ -790,7 +763,6 @@ function EntryContent({
       setSubmitStatus({
         tone: "success",
         title: "已加入采集任务队列",
-        description: "任务创建后可在任务队列中查看状态并重跑。",
       })
       setAiInput("")
       setSelectedFile(null)
@@ -823,17 +795,18 @@ function EntryContent({
     }
   }
 
+  if (configState.loading || configState.error) return <QueryFeedback {...configState} />
+
   return (
     <div className="min-h-screen bg-surface-muted">
       <div className="mx-auto max-w-[1440px] px-6 py-5">
         {requestedTab === "entry" ? (
-            <form onSubmit={handleAISubmit} className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+            <form onSubmit={handleAISubmit} className="mx-auto max-w-4xl">
               <section className="rounded-lg border border-surface-border bg-white shadow-sm">
                 <div className="border-b border-surface-border px-5 py-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <h2 className="text-base font-semibold text-content-primary">新建采集</h2>
-                      <p className="mt-1 text-sm text-content-tertiary">选择数据类型后提交到异步采集任务，模型由系统自动匹配。</p>
                     </div>
                     <Button type="submit" disabled={!canSubmit} className="h-10 gap-2 bg-blue-600 px-5 hover:bg-blue-700">
                       {aiLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
@@ -931,7 +904,7 @@ function EntryContent({
                               上传{selectedTypeVisual.label}文件
                             </div>
                             <p className="mt-2 text-sm leading-6 text-content-tertiary">
-                              点击选择文件，或直接拖入当前区域；图片类型也支持粘贴截图。
+                              {aiType === "6" ? "拖入文件或粘贴截图" : "拖入文件"}
                             </p>
                           </div>
                         )}
@@ -985,51 +958,6 @@ function EntryContent({
                 </div>
               </section>
 
-              <aside className="space-y-5">
-                <section className="rounded-lg border border-surface-border bg-white p-5 shadow-sm">
-                  <div className="mb-4 flex items-center gap-3">
-                    <div className={cn("flex h-10 w-10 items-center justify-center rounded-md border", selectedTypeVisual.className)}>
-                      <SelectedTypeIcon className="h-5 w-5" />
-                    </div>
-                    <div>
-                      <h3 className="text-sm font-semibold text-content-primary">采集配置</h3>
-                      <p className="text-xs text-content-tertiary">提交前的任务元信息</p>
-                    </div>
-                  </div>
-                  <div className="space-y-3 text-sm">
-                    <div className="flex items-center justify-between gap-3 border-t border-surface-border pt-3">
-                      <span className="text-content-tertiary">类型</span>
-                      <span className="font-medium text-content-primary">{getOptionLabel(taskTypeOptions, aiType)}</span>
-                    </div>
-                    <div className="flex items-center justify-between gap-3 border-t border-surface-border pt-3">
-                      <span className="text-content-tertiary">模型策略</span>
-                      <span className="font-medium text-content-primary">自动匹配</span>
-                    </div>
-                    <div className="flex items-center justify-between gap-3 border-t border-surface-border pt-3">
-                      <span className="text-content-tertiary">附件</span>
-                      <span className="max-w-[180px] truncate font-medium text-content-primary">{selectedFile?.name || "无"}</span>
-                    </div>
-                  </div>
-                </section>
-
-                <section className="rounded-lg border border-surface-border bg-white p-5 shadow-sm">
-                  <h3 className="text-sm font-semibold text-content-primary">字段来源</h3>
-                  <div className="mt-4 grid gap-2 text-sm">
-                    <div className="flex items-center justify-between rounded-md bg-slate-50 px-3 py-2">
-                      <span className="text-content-tertiary">公司类型</span>
-                      <span className="font-medium text-content-primary">{companyTypeOptions.length}</span>
-                    </div>
-                    <div className="flex items-center justify-between rounded-md bg-slate-50 px-3 py-2">
-                      <span className="text-content-tertiary">招聘类型</span>
-                      <span className="font-medium text-content-primary">{recruitmentTypeOptions.length}</span>
-                    </div>
-                    <div className="flex items-center justify-between rounded-md bg-slate-50 px-3 py-2">
-                      <span className="text-content-tertiary">招聘对象</span>
-                      <span className="font-medium text-content-primary">{recruitmentTargetOptions.length}</span>
-                    </div>
-                  </div>
-                </section>
-              </aside>
             </form>
         ) : (
             <section className="rounded-lg border border-surface-border bg-white shadow-sm">

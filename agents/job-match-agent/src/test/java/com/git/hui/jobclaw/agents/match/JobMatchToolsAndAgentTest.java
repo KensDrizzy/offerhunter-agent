@@ -33,6 +33,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -169,6 +170,11 @@ class JobMatchToolsAndAgentTest {
         assertEquals(10086L, savedItems.getFirst().userId());
         assertEquals(2048L, savedItems.getFirst().ocId());
         assertEquals(86, savedItems.getFirst().matchScore());
+        assertNull(savedItems.getFirst().stage(), "诊断写回不指定投递阶段");
+        assertNull(savedItems.getFirst().nextActionTime(), "诊断写回不隐式预约提醒");
+
+        tools.saveToUserKanban(2048L, 90, "更新差距摘要", null, toolContext);
+        assertNull(savedItems.getLast().notes(), "未提供备注时必须保留已有内容");
     }
 
     @Test

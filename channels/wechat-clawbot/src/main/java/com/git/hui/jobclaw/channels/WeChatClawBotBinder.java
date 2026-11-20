@@ -11,6 +11,7 @@ import com.git.hui.jobclaw.core.channel.ChannelConfig;
 import com.git.hui.jobclaw.core.configuration.ConfigurationManager;
 import io.swagger.v3.oas.annotations.Operation;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -32,6 +33,8 @@ import java.util.Map;
 @Slf4j
 @Permission(role = UserRoleEnum.NORMAL)
 @RestController
+// AIDEV-NOTE: AI-GENERATED 绑定入口与渠道共用开关，关闭时不依赖渠道 Bean。
+@ConditionalOnProperty(name = "agent.channels.wechat.clawbot.enabled", havingValue = "true", matchIfMissing = true)
 @RequestMapping("/api/wechat/clawbot")
 public class WeChatClawBotBinder implements ChannelBinder {
     private static final String WX_CLAW_BOT_PREFIX = "agent.channels.wechat.clawbot";
@@ -147,8 +150,6 @@ public class WeChatClawBotBinder implements ChannelBinder {
     /**
      * 获取当前用户绑定的微信机器人信息
      */
-    @Operation(summary = "获取绑定信息")
-    @GetMapping("/list")
     public List<WxClawBotAccount> getMyBindInfo() {
         Long userId = ReqInfoContext.getReqInfo().getUserId();
         var accounts = wxChatClawBotProperties.getAccounts();

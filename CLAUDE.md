@@ -4,7 +4,7 @@
 
 ## 项目概述
 
-求职派（JobClaw）是一个 OpenClaw 风格的多 Agent 求职系统。IM 渠道（微信/钉钉/飞书）接入共享的 Agent 内核，消息经过意图分类后路由到可插拔的业务 Agent（身份采集、岗位检索、岗位推荐）。`app` 模块负责组装所有模块，并承载管理后台、岗位数据流水线、支付和 MCP 服务。
+求职派（JobClaw）是一个 OpenClaw 风格的多 Agent 求职实战项目。IM 渠道（微信 ClawBot / 钉钉 / 飞书 / WebSocket）接入共享的 `core/` 多 Agent Harness，消息经过两级意图识别后路由到 5 个可插拔业务 Agent（身份采集、岗位抓取、岗位推荐、岗位匹配度诊断、VIP 状态化模拟面试）。`app/` 模块负责组装所有模块，并承载管理后台、LangGraph4J 岗位数据流水线（含 Checkpoint 持久化与飞书卡片审批）、微信支付与 TCC 三阶段（预占 / 结算 / 释放）Token 额度账务，以及 MCP Server 与 Client 主体配置。
 
 **语言**：中文优先的代码库。注释、提交信息、文档和界面文案以中文为主。
 
@@ -43,11 +43,13 @@ cp .env.example .env                                              # 创建环境
 ### 模块依赖
 
 ```
-app ──► core（共享基础层）
-    ──► channels/{wechat-clawbot, dingding, feishu}  ──► core
-    ──► providers/{openai, anthropic, ali}             ──► core
-    ──► plugins/{playwright, job-library}             ──► core
-    ──► agents/{identity-collector, job-fetch, job-recommend} ──► core
+app ──► core（多 Agent Harness 与共享基础层）
+    ──► channels/{wechat-clawbot, dingding, feishu, jobclaw-websocket} ──► core
+    ──► providers/{openai, gemini, anthropic}                          ──► core
+    ──► plugins/{playwright, job-library, plan-notebook}               ──► core
+    ──► agents/{identity-collector-agent, job-fetch-agent,
+                job-recommend-agent, job-match-agent,
+                mock-interview-agent}                                  ──► core
 ```
 
 新的业务 Agent 放在 `agents/` 下，不要放到 `app/` 里，除非它完全属于管理后台的岗位数据流水线。
@@ -126,17 +128,24 @@ Maven Profile：`dev`（默认）、`test`、`prod` 全环境统一使用 MySQL 
 
 - **Anthropic**：Opus 5（Claude 3 / Claude 3.5 已过时）
 - **OpenAI**：GPT-5.6（GPT-4o / GPT-4 已过时）
+- **Google**：Gemini 2.5 / Gemini 3 系列（通过 `providers/gemini` 的 Google GenAI 协议接入）
 - **DeepSeek**：DeepSeek V4.1 Flash（本项目默认模型，文本 + 多模态，配置 id `deepseek-flash`）/ DeepSeek V4 Pro（旗舰文本模型，配置 id `deepseek-v4-pro`）
-- **通义千问（阿里）**：最新一代 Qwen 3.7 系列——旗舰 qwen3.7-max、均衡 qwen3.7-plus、轻量 qwen3.7-flash；多模态推荐 qwen3.5-omni-flash。百炼（bailian.console.aliyun.com）是阿里的 MaaS 平台，不是模型品牌；模型品牌是通义千问（Qwen）。Spring AI 配置键 `spring.ai.dashscope` 对应百炼平台的 SDK（DashScope）
+- **通义千问（阿里）**：最新一代 Qwen 3.7 系列——旗舰 qwen3.7-max、均衡 qwen3.7-plus、轻量 qwen3.7-flash；多模态推荐 qwen3.5-omni-flash。百炼（bailian.console.aliyun.com）是阿里的 MaaS 平台，统一通过 `providers/openai` 的 OpenAI 兼容协议接入。
 
-### 本项目配置的模型
+### 本项目协议与模型配置
 
-- 文本 + 视觉默认：`deepseek-flash`（DeepSeek V4.1 Flash，`deepseek#deepseek-flash`，多模态）
-- 旗舰文本：`deepseek-v4-pro`（`deepseek#deepseek-v4-pro`）
-- 其他内置供应商：`silicon`（硅基流动，VISION/IMAGE/EMBEDDING/ASR）、`ali`（阿里百炼 DashScope）、`step`
-- 通义千问文本：`qwen-plus`（传统别名，指向 Qwen 2.5 时代模型，推荐升级到 `qwen3.7-plus`）
-- 通义千问多模态：`qwen-omni-turbo`（已停止更新，推荐升级到 `qwen3.5-omni-flash`）
-- 已下线：智谱（zhipu）的 provider 模块、starter 依赖与供应商配置均已从仓库移除
+- **协议适配子模块（`providers/`）**：按 `openai`（OpenAI 兼容，承载 DeepSeek / 硅基流动 / 通义千问等 OpenAI 兼容网关）、`gemini`（Google GenAI 协议）、`anthropic`（Anthropic 协议）拆分为三个独立子模块；旧版 `providers/ali`（DashScope）和 `zhipu` 均已下线移除。
+- **两级模型路由与故障切换**：按免费用户与付费 VIP 区分默认模型池，主模型异常时沿备用链故障切换。
+- **文本 + 视觉默认**：`deepseek-flash`（DeepSeek V4.1 Flash，`deepseek#deepseek-flash`，多模态）；旗舰文本：`deepseek-v4-pro`（`deepseek#deepseek-v4-pro`）；其他内置供应商：`silicon`（硅基流动）、`step` 等。
+
+### 统一术语规范（代码注释、文档与教程共用）
+
+- 使用 `Agent`（不用“智能体”）、`Harness`（不用“运行时内核”）、`Agent Loop`（不用“ReAct 循环”）、`Context Engineering`、`Prefix Cache`（不用“Prefix Prompt Caching”）、`Checkpoint`（不用“检查点”）、`安全围栏`（不用“安全护栏”）。
+- 模型路由为 **两级模型路由与故障切换**（免费 / VIP）。
+- 额度计费为 **TCC 三阶段（预占 / 结算 / 释放）Token 额度账务**（统一用“释放”，不用“冲正”）。
+- 岗位评估统一称 **岗位匹配度诊断**（保留用户输入关键词“人岗匹配”兼容）。
+- VIP 状态化模拟面试四阶段固定为：**八股问答 -> 项目深挖 -> 场景设计 -> 综合复盘**。
+- Lucene 混合检索自定义二元分词器保留 `C++`、`C#`、`.NET` 带符号技术栈词项。
 
 ### 文章引用规则
 

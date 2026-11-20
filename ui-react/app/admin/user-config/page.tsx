@@ -1,10 +1,10 @@
 "use client"
 
+import { QueryFeedback } from "@/components/ui/query-feedback";
 import { useEffect, useState } from "react"
 import {
     Card,
     CardContent,
-    CardDescription,
     CardHeader,
     CardTitle,
 } from "@/components/ui/card"
@@ -22,7 +22,6 @@ import {
 import {
     Dialog,
     DialogContent,
-    DialogDescription,
     DialogFooter,
     DialogHeader,
     DialogTitle,
@@ -31,7 +30,7 @@ import { useToast } from "@/hooks/use-toast"
 import {
     bindWxClawbot,
     unbindWxClawbot,
-    getWxClawbotAccounts,
+    fetchWeChatBindingInfo,
     WxClawbotAccount,
     saveAiProvider,
     deleteAiProvider,
@@ -54,6 +53,7 @@ const AVAILABLE_PROVIDERS = [
     { name: "deepseek", label: "DeepSeek" },
     { name: "silicon", label: "硅基流动" },
     { name: "openai", label: "OpenAI" },
+    { name: "gemini", label: "Gemini" },
     { name: "anthropic", label: "Anthropic" },
 ]
 
@@ -67,7 +67,12 @@ export default function UserConfigPage() {
     const { toast } = useToast()
 
     // 微信账号状态
+    const [providerLoading, setProviderLoading] = useState<boolean>(true)
+    const [providerError, setProviderError] = useState<string>("")
     const [wxAccounts, setWxAccounts] = useState<WxClawbotAccount[]>([])
+    const [wxEnabled, setWxEnabled] = useState<boolean>(false)
+    const [wxLoading, setWxLoading] = useState<boolean>(true)
+    const [wxError, setWxError] = useState<string | null>(null)
     const [isBindDialogOpen, setIsBindDialogOpen] = useState(false)
     const [bindForm, setBindForm] = useState({
         wxClawbotUserId: "",
@@ -93,25 +98,28 @@ export default function UserConfigPage() {
     }, [])
 
     const loadWxAccounts = async () => {
+        setWxLoading(true)
+        setWxError(null)
         try {
-            const accounts = await getWxClawbotAccounts()
-            setWxAccounts(accounts)
-        } catch (err: any) {
-            toast({
-                title: "错误",
-                description: err.message || "加载微信账号失败",
-                variant: "destructive",
-            })
+            const data = await fetchWeChatBindingInfo()
+            setWxEnabled(data.enabled)
+            setWxAccounts(data.accounts.map(account => ({ ...account, userId: account.userId || "" })))
+        } catch (err: unknown) {
+            setWxEnabled(false)
+            setWxError(err instanceof Error ? err.message : "加载微信账号失败")
+        } finally {
+            setWxLoading(false)
         }
     }
 
     const loadAiProvider = async () => {
+        setProviderLoading(true); setProviderError("")
         try {
             const provider = await getUserAiProvider()
             setAiProvider(provider)
         } catch (err: any) {
-            console.error("加载AI Provider配置失败", err)
-        }
+            setProviderError(err instanceof Error ? err.message : "加载供应商配置失败")
+        } finally { setProviderLoading(false) }
     }
 
     // 绑定微信账号
@@ -128,8 +136,7 @@ export default function UserConfigPage() {
         try {
             await bindWxClawbot(bindForm)
             toast({
-                title: "成功",
-                description: "微信账号绑定成功",
+                title: "微信账号绑定成功",
             })
             setIsBindDialogOpen(false)
             setBindForm({ wxClawbotUserId: "", appId: "", appSecret: "" })
@@ -150,8 +157,7 @@ export default function UserConfigPage() {
         try {
             await unbindWxClawbot(userId)
             toast({
-                title: "成功",
-                description: "微信账号解绑成功",
+                title: "微信账号解绑成功",
             })
             loadWxAccounts()
         } catch (err: any) {
@@ -177,8 +183,7 @@ export default function UserConfigPage() {
         try {
             await saveAiProvider(providerForm)
             toast({
-                title: "成功",
-                description: "AI Provider配置保存成功",
+                title: "AI Provider配置保存成功",
             })
             setIsProviderDialogOpen(false)
             setProviderForm({
@@ -205,8 +210,7 @@ export default function UserConfigPage() {
         try {
             await deleteAiProvider(providerName)
             toast({
-                title: "成功",
-                description: "配置删除成功",
+                title: "配置删除成功",
             })
             loadAiProvider()
         } catch (err: any) {
@@ -239,18 +243,18 @@ export default function UserConfigPage() {
                     <div className="flex justify-between items-center">
                         <div>
                             <CardTitle>微信ClawBot账号管理</CardTitle>
-                            <CardDescription>
-                                绑定和管理您的微信ClawBot账号
-                            </CardDescription>
                         </div>
-                        <Button onClick={() => setIsBindDialogOpen(true)}>
+                        <Button disabled={wxLoading || !wxEnabled || Boolean(wxError)} onClick={() => setIsBindDialogOpen(true)}>
                             <Plus className="w-4 h-4 mr-2" />
                             绑定账号
                         </Button>
                     </div>
                 </CardHeader>
                 <CardContent>
-                    {wxAccounts.length === 0 ? (
+                    {wxLoading ? <div role="status" className="py-8 text-center text-gray-500">加载中…</div>
+                    : wxError ? <div role="alert" className="py-8 text-center text-red-600"><p>{wxError}</p><Button variant="outline" className="mt-3" onClick={loadWxAccounts}>重试</Button></div>
+                    : !wxEnabled ? <div role="status" className="py-8 text-center text-gray-500">微信渠道未启用</div>
+                    : wxAccounts.length === 0 ? (
                         <div className="text-center py-8 text-gray-500">
                             暂无绑定的微信账号
                         </div>
@@ -299,18 +303,15 @@ export default function UserConfigPage() {
                     <div className="flex justify-between items-center">
                         <div>
                             <CardTitle>AI Provider配置</CardTitle>
-                            <CardDescription>
-                                配置您自己的AI模型提供商和API Key
-                            </CardDescription>
                         </div>
-                        <Button onClick={() => setIsProviderDialogOpen(true)}>
+                        <Button disabled={providerLoading || Boolean(providerError)} onClick={() => setIsProviderDialogOpen(true)}>
                             <Plus className="w-4 h-4 mr-2" />
                             添加Provider
                         </Button>
                     </div>
                 </CardHeader>
                 <CardContent>
-                    {getConfiguredProviders().length === 0 ? (
+                    {providerLoading || providerError ? <QueryFeedback loading={providerLoading} error={providerError} onRetry={loadAiProvider} /> : getConfiguredProviders().length === 0 ? (
                         <div className="text-center py-8 text-gray-500">
                             暂无配置的AI Provider
                         </div>
@@ -355,12 +356,9 @@ export default function UserConfigPage() {
 
             {/* 绑定微信账号对话框 */}
             <Dialog open={isBindDialogOpen} onOpenChange={setIsBindDialogOpen}>
-                <DialogContent>
+                <DialogContent aria-describedby={undefined}>
                     <DialogHeader>
                         <DialogTitle>绑定微信ClawBot账号</DialogTitle>
-                        <DialogDescription>
-                            请输入您的微信ClawBot账号信息
-                        </DialogDescription>
                     </DialogHeader>
                     <div className="space-y-4 py-4">
                         <div className="space-y-2">
@@ -409,12 +407,9 @@ export default function UserConfigPage() {
 
             {/* 添加AI Provider对话框 */}
             <Dialog open={isProviderDialogOpen} onOpenChange={setIsProviderDialogOpen}>
-                <DialogContent className="max-w-2xl">
+                <DialogContent aria-describedby={undefined} className="max-w-2xl">
                     <DialogHeader>
                         <DialogTitle>添加AI Provider配置</DialogTitle>
-                        <DialogDescription>
-                            配置您的AI模型提供商信息
-                        </DialogDescription>
                     </DialogHeader>
                     <div className="space-y-4 py-4">
                         <div className="space-y-2">

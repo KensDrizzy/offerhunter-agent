@@ -50,7 +50,7 @@ public class MockInterviewCommandHandler implements SystemCommandHandler {
 
         boolean allowed = AgentPermission.VIP.enabled(role) || AgentPermission.ADMIN.enabled(role);
         if (!allowed) {
-            return process.apply("【模拟面试追问官】为求职派 VIP 专享能力。开通 VIP 后可围绕目标岗位 JD 与个人简历开展「技术原理 -> 项目深挖 -> 场景设计 -> 综合面评」四阶段状态化模拟面试，并自动沉淀薄弱点复盘清单。");
+            return process.apply("【模拟面试追问官】为求职派 VIP 专享能力。开通 VIP 后可围绕目标岗位 JD 与个人简历开展「八股问答 -> 项目深挖 -> 场景设计 -> 综合复盘」四阶段状态化模拟面试，并自动沉淀薄弱点复盘清单。");
         }
 
         sessionBinder.bind(

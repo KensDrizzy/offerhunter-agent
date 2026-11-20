@@ -12,7 +12,7 @@ interface VipSectionProps {
 }
 
 export default function VipSection({ userInfo, vipOptions, rechargeOptions, setMcpConfigDialogOpen, handleRecharge }: VipSectionProps) {
-  
+
   // 会员卡片样式
   const renderVipCard = () => {
     if (!userInfo) return null;
@@ -31,7 +31,6 @@ export default function VipSection({ userInfo, vipOptions, rechargeOptions, setM
           <div className="text-lg mt-2">{userInfo.displayName}</div>
           <div className="mt-4 flex items-center justify-between">
             <div className="text-sm opacity-80">会员ID: {userInfo.userId}</div>
-            <div className="text-sm opacity-80">您还不是会员</div>
           </div>
           <div className="absolute right-6 top-6 text-4xl opacity-10">VIP</div>
         </div>

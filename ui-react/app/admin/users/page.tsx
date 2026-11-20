@@ -1,4 +1,6 @@
 "use client"
+import { useConfigLoader } from "@/hooks/useConfigLoader";
+import { QueryFeedback } from "@/components/ui/query-feedback";
 import { useEffect, useState } from "react";
 import { fetchUserList, updateUserRole, UserListItem, UserListQuery } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -26,6 +28,8 @@ function formatDateTime(ts?: number) {
 }
 
 export default function UsersPage() {
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string>("");
   const [users, setUsers] = useState<UserListItem[]>([]);
   const [query, setQuery] = useState<UserListQuery>({ page: 1, size: 10 });
   const [total, setTotal] = useState(0);
@@ -35,18 +39,22 @@ export default function UsersPage() {
   const [roleOptions, setRoleOptions] = useState<GlobalConfigItemValue[]>([]);
   const { toast } = useToast();
 
+  // AIDEV-NOTE: AI-GENERATED 丢弃过期查询，失败不显示空列表或旧页结果。
   useEffect(() => {
+    let active = true;
+    setLoading(true); setError("");
     fetchUserList(query).then(res => {
-      setUsers(res.list);
-      setTotal(res.total);
-    });
+      if (active) { setUsers(res.list); setTotal(res.total); }
+    }).catch(error => { if (active) setError(error instanceof Error ? error.message : "加载用户失败"); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [query]);
 
-  useEffect(() => {
-    getConfigValue('user', 'UserRoleEnum').then(options => {
-      setRoleOptions(options);
-    });
-  }, []);
+  const configState = useConfigLoader(() => Promise.all([
+      getConfigValue('user', 'UserRoleEnum').then(options => {
+          setRoleOptions(options);
+      })
+  ]));
 
   const totalPages = Math.ceil(total / (query.size || 10)) || 1;
 
@@ -68,13 +76,15 @@ export default function UsersPage() {
     }
     await updateUserRole({ userId: editingUser.userId, role: editRole, expireTime })
       .then(res => {
-        toast({ title: "更新成功", description: "用户角色已更新", variant: "default" })
+        toast({ title: "用户角色已更新" })
         setEditingUser(null);
         setQuery({ ...query }); // 触发刷新
       }).catch(err => {
         toast({ title: "更新失败", description: err.message, variant: "destructive" });
       })
   };
+
+  if (configState.loading || configState.error) return <QueryFeedback {...configState} />;
 
   return (
     <div className="min-h-screen bg-surface-muted">
@@ -98,7 +108,7 @@ export default function UsersPage() {
         </div>
 
         {/* 用户表格 */}
-        <div className="bg-white rounded-lg shadow overflow-hidden">
+        <div className="bg-white rounded-lg shadow overflow-x-auto">
           <Table className="min-w-full text-sm">
             <TableHeader>
               <TableRow className="bg-blue-50">
@@ -113,8 +123,8 @@ export default function UsersPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {users?.length === 0 ? (
-                <TableRow><TableCell colSpan={6} className="text-center text-gray-400">暂无数据</TableCell></TableRow>
+              {loading || error ? <TableRow><TableCell colSpan={8}><QueryFeedback loading={loading} error={error} onRetry={() => setQuery({ ...query })} /></TableCell></TableRow> : users?.length === 0 ? (
+                <TableRow><TableCell colSpan={8} className="text-center text-gray-400">暂无数据</TableCell></TableRow>
               ) : users.map(user => (
                 <TableRow key={user.userId} className="hover:bg-gray-50">
                   <TableCell>
@@ -159,9 +169,9 @@ export default function UsersPage() {
         {/* 分页 - 右下角 */}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <div className="text-sm text-content-tertiary">
-            共 <span className="font-semibold text-content-primary">{total}</span> 个用户
+            共 <span className="font-semibold text-content-primary">{loading || error ? "—" : total}</span> 个用户
           </div>
-          <Pagination>
+          {!loading && !error && totalPages > 1 && <Pagination>
             <PaginationContent>
               <PaginationItem>
                 <PaginationPrevious
@@ -183,7 +193,7 @@ export default function UsersPage() {
                 />
               </PaginationItem>
             </PaginationContent>
-          </Pagination>
+          </Pagination>}
         </div>
         {/* 编辑弹窗 */}
         {editingUser && (

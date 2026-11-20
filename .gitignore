@@ -60,3 +60,4 @@ app/src/main/resources/application-private.yml
 *.trace.db
 /.playwright-cli
 /docs/imgs
+/.playwright-mcp

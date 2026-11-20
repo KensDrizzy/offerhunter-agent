@@ -27,7 +27,7 @@ public class MockInterviewTools {
         this.planNotebook = planNotebook;
     }
 
-    @Tool(description = "启动或重置目标岗位的四阶段模拟面试考察计划（技术原理 -> 项目深挖 -> 场景设计 -> 综合面评）")
+    @Tool(description = "启动或重置目标岗位的四阶段模拟面试考察计划（八股问答 -> 项目深挖 -> 场景设计 -> 综合复盘）")
     public String startInterviewSession(
             @ToolParam(description = "目标岗位编号 ocId，若用户通过自然语言指定岗位方向且无编号可传 null", required = false)
             Long ocId,
@@ -57,7 +57,7 @@ public class MockInterviewTools {
 
     @Tool(description = "收尾模拟面试，生成四维综合评分卡并将候选人薄弱点写入长期情景记忆（分类 weakness）")
     public String concludeInterviewWithScorecard(
-            @ToolParam(description = "技术原理维度得分(0-100)") int principleScore,
+            @ToolParam(description = "八股问答维度得分(0-100)") int principleScore,
             @ToolParam(description = "项目深挖维度得分(0-100)") int projectDepthScore,
             @ToolParam(description = "场景设计维度得分(0-100)") int scenarioDesignScore,
             @ToolParam(description = "逻辑表达维度得分(0-100)") int communicationScore,

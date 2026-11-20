@@ -1,4 +1,6 @@
 "use client";
+import { useConfigLoader } from "@/hooks/useConfigLoader";
+import { QueryFeedback } from "@/components/ui/query-feedback";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Copy } from "lucide-react";
@@ -81,7 +83,8 @@ export default function CouponPage() {
   // 优惠券列表数据
   const [couponList, setCouponList] = useState<CouponListItem[]>([]);
   // 加载状态
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string>("");
   // 搜索条件
   const [searchParams, setSearchParams] = useState<Record<string, string>>({});
   // 分页状态
@@ -139,6 +142,7 @@ export default function CouponPage() {
   // 获取优惠券列表
   const fetchCouponList = async () => {
     setLoading(true);
+    setLoadError("");
     try {
       // 调用API获取优惠券列表
       const response = await fetchCouponListApi({
@@ -153,7 +157,7 @@ export default function CouponPage() {
         total: response.total,
       }));
     } catch (error) {
-      toast({ title: "获取优惠券列表失败", variant: "destructive" });
+      setLoadError(error instanceof Error ? error.message : "查询失败");
       console.error("Failed to fetch coupon list:", error);
     } finally {
       setLoading(false);
@@ -161,12 +165,11 @@ export default function CouponPage() {
   };
 
   // 获取配置项
-  useEffect(() => {
-    // 实际项目中这里应该从API获取配置
-    getConfigValue("recharge", "CouponTypeEnum").then(setCouponTypeOptions);
-    getConfigValue("recharge", "CouponScopeEnum").then(setScopeOptions);
-    getConfigValue("user", "RechargeLevelEnum").then(setVipOptions);
-  }, []);
+  const configState = useConfigLoader(() => Promise.all([
+      getConfigValue("recharge", "CouponTypeEnum").then(setCouponTypeOptions),
+      getConfigValue("recharge", "CouponScopeEnum").then(setScopeOptions),
+      getConfigValue("user", "RechargeLevelEnum").then(setVipOptions)
+  ]));
 
   // 处理搜索
   const handleSearch = () => {
@@ -286,6 +289,8 @@ export default function CouponPage() {
   const formatCouponValue = (value: number, type: number) => {
     return type === 0 ? `${value}元` : `${value}折`;
   };
+
+  if (configState.loading || configState.error) return <QueryFeedback {...configState} />;
 
   return (
     <div className="min-h-screen bg-surface-muted">
@@ -749,7 +754,7 @@ export default function CouponPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {couponList.map((coupon) => (
+                {!loading && !loadError && couponList.map((coupon) => (
                   <TableRow key={coupon.couponId}>
                     <TableCell>{coupon.couponId}</TableCell>
                     <TableCell className="flex items-center space-x-2">
@@ -757,13 +762,14 @@ export default function CouponPage() {
                       <Button
                         variant="ghost"
                         size="icon"
+                        aria-label="复制券码"
+                        title="复制券码"
                         onClick={() => {
                           navigator.clipboard
                             .writeText(coupon.couponCode ?? "")
                             .then(() => {
                               toast({
-                                title: "成功",
-                                description: "券码已复制到剪贴板",
+                                title: "券码已复制到剪贴板",
                               });
                             })
                             .catch((err) => {
@@ -802,19 +808,6 @@ export default function CouponPage() {
                     <TableCell>{formatDateTimeStr(coupon.startTime)}</TableCell>
                     <TableCell>{formatDateTimeStr(coupon.endTime)}</TableCell>
                     <TableCell className="flex space-x-2">
-                      <Button
-                        variant="outline"
-                        size="xs"
-                        onClick={() => {
-                          toast({
-                            title: "成功",
-                            description: "待实现一个生成优惠券的推广图的功能",
-                            variant: "orange",
-                          });
-                        }}
-                      >
-                        分享
-                      </Button>
                       <Button
                         variant="secondary"
                         size="xs"
@@ -857,16 +850,12 @@ export default function CouponPage() {
               </AlertDialogContent>
             </AlertDialog>
           </div>
-          {couponList.length === 0 && (
-            <div className="flex items-center justify-center py-12 text-gray-500">
-              暂无优惠券数据
-            </div>
-          )}
+          {(loading || loadError || !couponList.length) && <QueryFeedback loading={loading} error={loadError} onRetry={fetchCouponList} empty="暂无优惠券" />}
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <div className="text-sm text-content-tertiary">
-              共 <span className="font-semibold text-content-primary">{pagination.total}</span> 张优惠券
+              共 <span className="font-semibold text-content-primary">{loading || loadError ? "—" : pagination.total}</span> 张优惠券
             </div>
-            {pagination.total > 0 && <Pagination>
+            {!loading && !loadError && pagination.total > 0 && <Pagination>
               <PaginationContent>
                 <PaginationItem>
                   <PaginationPrevious

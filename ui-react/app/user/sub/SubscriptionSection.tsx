@@ -1,3 +1,4 @@
+import { QueryFeedback } from "@/components/ui/query-feedback";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
@@ -17,7 +18,9 @@ export default function SubscriptionSection({
 }: SubscriptionSectionProps) {
   // 推荐职位相关
   const [recommendedJobs, setRecommendedJobs] = useState<any[]>([]);
-  const [loadingJobs, setLoadingJobs] = useState(false);
+  const [loadingJobs, setLoadingJobs] = useState<boolean>(true);
+  const [jobsError, setJobsError] = useState<string>("");
+  const [saving, setSaving] = useState<boolean>(false);
   const { toast } = useToast();
 
   useEffect(() => {
@@ -29,17 +32,12 @@ export default function SubscriptionSection({
 
   // 获取推荐职位
   const fetchRecommendedJobs = async () => {
-    setLoadingJobs(true);
+    setLoadingJobs(true); setJobsError("");
     try {
       const data = await fetchUserInterestRecommend({ page: 1, size: 10 });
       setRecommendedJobs(data?.list || []);
     } catch (error) {
-      console.error("获取推荐职位失败:", error);
-      toast({
-        title: "获取推荐职位失败",
-        description: error instanceof Error ? error.message : String(error),
-        variant: "destructive",
-      });
+      setJobsError(error instanceof Error ? error.message : "加载推荐岗位失败");
     } finally {
       setLoadingJobs(false);
     }
@@ -49,18 +47,18 @@ export default function SubscriptionSection({
     if (!intro.interest) {
       toast({
         title: "失败",
-        description: "请输入合法的订阅偏好哦~",
+        description: "请填写订阅偏好",
         variant: "destructive",
       });
       return;
     }
     console.log("这里的数据是：", intro.interest);
-    await submitUserInterest(intro.interest)
+    setSaving(true);
+    await submitUserInterest(typeof intro.interest === "string" ? intro.interest : intro.interest?.interest || "")
       .then((res) => {
         setIntro(res.interest);
         toast({
-          title: "成功",
-          description: "个人订阅偏好更新成功",
+          title: "个人订阅偏好更新成功",
         });
       })
       .catch((err) => {
@@ -69,7 +67,7 @@ export default function SubscriptionSection({
           description: err.message,
           variant: "destructive",
         });
-      });
+      }).finally(() => setSaving(false));
   };
 
   return (
@@ -85,12 +83,13 @@ export default function SubscriptionSection({
             })
           }
           className="w-full bg-blue-50 min-h-[120px] rounded-lg border border-blue-100 p-3 focus:outline-none focus:ring-2 focus:ring-blue-300 transition-all"
-          placeholder="请在这里输入你希望订阅的职业类型，例如：我是2026年毕业的大学生，希望寻找一些服务器开发、前端开发、算法相关的岗位，希望在北京、上海、深圳工作"
+          placeholder="例如：2027 届，Java 后端，北京或上海"
         />
       </div>
       <div className="flex justify-end">
         {intro.interest && typeof intro === "object" ? (
           <Button
+            disabled={saving}
             onClick={handleSubmitInterest}
             className="bg-orange-600 hover:bg-orange-700 text-white px-6 py-2 rounded-lg transition-colors"
           >
@@ -98,6 +97,7 @@ export default function SubscriptionSection({
           </Button>
         ) : (
           <Button
+            disabled={saving}
             onClick={handleSubmitInterest}
             className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg transition-colors"
           >
@@ -106,60 +106,19 @@ export default function SubscriptionSection({
         )}
       </div>
 
-      {/* 已保存的订阅信息展示 */}
-      {intro.interest && typeof intro === "object" && (
-        <div className="mt-6 p-4 bg-gray-50 rounded-lg border border-gray-100">
-          <div className="mb-3 text-lg font-medium text-gray-800">
-            根据您的偏好，下面是AI提取的关键信息：
-          </div>
-          <div className="space-y-2 text-sm text-gray-600">
-            {intro.companyIndustry && (
-              <p>
-                <span className="font-medium text-gray-700">行业偏好：</span>
-                {intro.companyIndustry}
-              </p>
-            )}
-            {intro.jobLocation && (
-              <p>
-                <span className="font-medium text-gray-700">工作地点：</span>
-                {intro.jobLocation}
-              </p>
-            )}
-            {intro.recruitmentType && (
-              <p>
-                <span className="font-medium text-gray-700">职位类型：</span>
-                {intro.recruitmentType}
-              </p>
-            )}
-            {intro.recruitmentTarget && (
-              <p>
-                <span className="font-medium text-gray-700">招聘对象：</span>
-                {intro.recruitmentTarget}
-              </p>
-            )}
-            {intro.position && (
-              <p>
-                <span className="font-medium text-gray-700">目标职位：</span>
-                {intro.position}
-              </p>
-            )}
-          </div>
-        </div>
-      )}
-
       {/* 系统推荐职位 */}
       <div className="mt-8">
         <div className="mb-4 flex items-center justify-between">
           <h3 className="text-lg font-medium text-gray-800">AI职位推荐</h3>
         </div>
         <div className="space-y-4">
-          {loadingJobs ? (
+          {jobsError ? <QueryFeedback error={jobsError} onRetry={fetchRecommendedJobs} /> : loadingJobs ? (
             <div className="flex justify-center py-10">
               <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-blue-500"></div>
             </div>
           ) : recommendedJobs && recommendedJobs.length > 0 ? (
             recommendedJobs.map((item) => (
-              <div className="p-4 border border-gray-100 rounded-lg hover:shadow-md transition-shadow cursor-pointer bg-white">
+              <div key={item.id} className="p-4 border border-gray-100 rounded-lg bg-white">
                 <div className="flex justify-between items-start">
                   <div>
                     <h4 className="text-base font-semibold text-gray-900">
@@ -176,7 +135,7 @@ export default function SubscriptionSection({
                     )}
                   </div>
                   <span className="text-sm font-medium text-blue-600 text-right">
-                    <a href={item.relatedLink} target="_blank">
+                    <a href={item.relatedLink} target="_blank" rel="noopener noreferrer">
                       去投递
                     </a>
                     <div className="py-2 text-gray-600">
@@ -193,7 +152,7 @@ export default function SubscriptionSection({
             ))
           ) : (
             <div className="text-gray-600 font-italic text-sm">
-              暂无推荐内容，到首页看看吧~
+              暂无推荐岗位
             </div>
           )}
         </div>

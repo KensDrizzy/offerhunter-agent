@@ -15,6 +15,7 @@ import org.springframework.ai.chat.client.advisor.api.StreamAdvisorChain;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
 
@@ -25,7 +26,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 上下文预算工程与 Prefix Prompt Caching 前缀对齐 Advisor（Order=10）。
+ * Context Engineering 与 Prefix Cache 前缀对齐 Advisor（Order=10）。
  * <p>
  * 强制将模型输入按稳定度从高到低组装为固定六层结构：
  * <ol>
@@ -36,7 +37,7 @@ import java.util.Set;
  *   <li>Layer 5：与当前 Query 强相关的情景记忆（Query-Aware Episodic Memory）</li>
  *   <li>Layer 6：预算裁剪后的最近滑动窗口对话与当前输入（Sliding Window）</li>
  * </ol>
- * 前三层保持稳定前缀顺序，最大化服务商 Prefix Prompt Caching 命中率；动态记忆与历史轮次超预算时从旧到新裁剪。
+ * 前三层保持稳定前缀顺序，最大化服务商 Prefix Cache 命中率；动态记忆与历史轮次超预算时从旧到新裁剪。
  */
 @Slf4j
 @Component
@@ -59,6 +60,8 @@ public class ContextBudgetAdvisor implements CallAdvisor, StreamAdvisor {
     private final FileSystemEpisodicMemory episodicMemory;
     private final int order;
 
+    // AIDEV-NOTE: AI-GENERATED 多构造器时显式指定生产装配入口。
+    @Autowired
     public ContextBudgetAdvisor(ContextWindowProperties properties,
                                 IIdentityAgent identityAgent,
                                 SessionSummarizer sessionSummarizer,

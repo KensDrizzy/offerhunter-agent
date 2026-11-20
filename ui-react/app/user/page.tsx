@@ -1,6 +1,7 @@
 "use client";
+import { QueryFeedback } from "@/components/ui/query-feedback";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import ProfileSection from '@/app/user/sub/ProfileSection';
 import VipSection from '@/app/user/sub/VipSection';
 import OrdersSection from '@/app/user/sub/OrdersSection';
@@ -74,7 +75,11 @@ export default function UserPage() {
   const [payDialogOpen, setPayDialogOpen] = useState(false);
   const [countdown, setCountdown] = useState(0);
   const [paying, setPaying] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [ordersError, setOrdersError] = useState<string>("");
+  const userRequest = useRef<number>(0);
+  const [userLoading, setUserLoading] = useState<boolean>(true);
+  const [userError, setUserError] = useState<string>("");
   const [rechargeList, setRechargeList] = useState<any[]>([]);
   // 优惠券码弹窗相关
   const [couponDialogOpen, setCouponDialogOpen] = useState(false);
@@ -109,20 +114,14 @@ export default function UserPage() {
     return item?.intro;
   };
 
-  useEffect(() => {
-    getConfigValue("recharge", "vipPrice").then(setRechargeOptions);
-    getConfigValue("user", "RechargeStatusEnum").then(setRechargeStatusOptions);
-    getConfigValue("user", "RechargeLevelEnum").then(setVipOptions);
-  }, []);
-
   const fetchRechargeList = async () => {
-    setLoading(true);
+    setLoading(true); setOrdersError("");
     try {
       const response = await getRechargeList();
       console.log("发起记录查询");
       setRechargeList(response.list);
     } catch (error) {
-      console.error("获取充值记录失败:", error);
+      setOrdersError(error instanceof Error ? error.message : "加载充值记录失败");
     } finally {
       setLoading(false);
     }
@@ -134,8 +133,7 @@ export default function UserPage() {
       .writeText(mcpConfig)
       .then(() => {
         toast({
-          title: "成功",
-          description: "配置已复制到剪贴板",
+          title: "配置已复制到剪贴板",
         });
         setMcpConfigDialogOpen(false);
       })
@@ -148,8 +146,13 @@ export default function UserPage() {
       });
   };
 
-  useEffect(() => {
-    getUserDetail().then((data) => {
+  // AIDEV-NOTE: AI-GENERATED 资料与计费配置未就绪时禁止编辑，避免默认值覆盖真实数据。
+  const loadUser = () => {
+    const request = ++userRequest.current;
+    setUserLoading(true); setUserError("");
+    Promise.all([getUserDetail(), getConfigValue("recharge", "vipPrice"), getConfigValue("user", "RechargeStatusEnum"), getConfigValue("user", "RechargeLevelEnum")]).then(([data, prices, statuses, levels]) => {
+      if (request !== userRequest.current) return;
+      setRechargeOptions(prices); setRechargeStatusOptions(statuses); setVipOptions(levels);
       // 根据用户信息，构建vip登记
       if (data.role == 3) {
         // 终身会员
@@ -206,8 +209,10 @@ export default function UserPage() {
         email: data.email || "",
         intro: data.intro || "",
       });
-    });
-  }, [activeMenu]);
+    }).catch(error => { if (request === userRequest.current) setUserError(error instanceof Error ? error.message : "加载个人信息失败"); })
+      .finally(() => { if (request === userRequest.current) setUserLoading(false); });
+  };
+  useEffect(loadUser, [activeMenu]);
 
   useEffect(() => {
     if (payInfo && payInfo.prePayExpireTime) {
@@ -228,8 +233,7 @@ export default function UserPage() {
       .then((res) => {
         console.log("保存成功");
         toast({
-          title: "成功",
-          description: "个人信息更新成功",
+          title: "个人信息更新成功",
         });
       })
       .catch((err) => {
@@ -261,7 +265,7 @@ export default function UserPage() {
       .then((res) => {
         toast({
           title: "支付提醒",
-          description: "支付状态变更会有一定的延时，到购买记录确认状态吧~",
+          description: "支付确认中，可在购买记录查看结果。",
         });
       })
       .catch((err) => {
@@ -282,7 +286,7 @@ export default function UserPage() {
       .then((res) => {
         toast({
           title: "支付提醒",
-          description: "状态刷新成功~",
+          description: "支付状态已刷新",
         });
 
         if (activeMenu === "orders") {
@@ -375,7 +379,7 @@ export default function UserPage() {
                     userInfo?.role === 2 ? "text-blue-600" : "text-gray-400"
                   }`}
                 >
-                  {userInfo?.role === 3 ? "管理员" : userInfo?.role === 2 ? "VIP会员" : "普通用户"}
+                  {userLoading || userError ? "—" : userInfo?.role === 3 ? "管理员" : userInfo?.role === 2 ? "VIP会员" : "普通用户"}
                 </span>
               </div>
             </div>
@@ -412,7 +416,7 @@ export default function UserPage() {
         <div className="min-w-0 flex-1">
           <Card className="rounded-2xl shadow-none">
             <CardContent className="p-4 sm:p-6 min-h-[300px]">
-              {activeMenu === "profile" ? (
+              {userLoading || userError ? <QueryFeedback loading={userLoading} error={userError} onRetry={loadUser} /> : activeMenu === "profile" ? (
                 <ProfileSection
                   userInfo={userInfo}
                   form={form}
@@ -430,6 +434,8 @@ export default function UserPage() {
               ) : activeMenu === "orders" ? (
                 <OrdersSection
                   loading={loading}
+                  error={ordersError}
+                  onRetry={fetchRechargeList}
                   rechargeList={rechargeList}
                   getVipLevelLabel={(level: number) => getVipLevelLabel(level) || ''}
                   getPayStatusText={(level: number) => getPayStatusText(level) || ''}

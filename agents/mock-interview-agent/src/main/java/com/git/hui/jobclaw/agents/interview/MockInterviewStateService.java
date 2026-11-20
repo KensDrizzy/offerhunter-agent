@@ -108,10 +108,10 @@ public class MockInterviewStateService {
         String projectFocus = extractUserProjectFocus(userMd);
 
         List<String> fourStages = List.of(
-                "技术原理：围绕「" + jdFocus + "」考察底层数据结构、并发机制与核心中间件运行机理",
+                "八股问答：围绕「" + jdFocus + "」考察底层数据结构、并发机制与核心中间件运行机理",
                 "项目深挖：结合候选人经历（" + projectFocus + "）追问模块职责边界、选型取舍、异常恢复与量化指标",
                 "场景设计：针对「" + targetTitle + "」业务场景考察容量估算、高并发读写、一致性保障与降级方案",
-                "综合面评：输出技术原理/项目深挖/场景设计/逻辑表达四维评分卡，并将薄弱点沉淀至情景记忆"
+                "综合复盘：输出八股问答/项目深挖/场景设计/逻辑表达四维评分卡，并将薄弱点沉淀至情景记忆"
         );
 
         String planName = "模拟面试 - " + targetTitle;
@@ -196,7 +196,7 @@ public class MockInterviewStateService {
             Plan afterNext = planNotebook.updateSubtask(userId, nextIdx, SubTaskState.IN_PROGRESS, null);
             SubTask nextTask = afterNext.subtasks().get(nextIdx);
             String guidance = nextIdx == 3
-                    ? "前三阶段考察已完成，现已进入阶段 [3] 综合面评，请调用 concludeInterviewWithScorecard 输出维度评分卡并沉淀薄弱点。"
+                    ? "前三阶段考察已完成，现已进入阶段 [3] 综合复盘，请调用 concludeInterviewWithScorecard 输出维度评分卡并沉淀薄弱点。"
                     : "已推进至阶段 [" + nextIdx + "]，请围绕「" + nextTask.description() + "」提出首个针对性问题。";
             return new StageAdvanceOutcome(
                     true,
@@ -219,7 +219,7 @@ public class MockInterviewStateService {
     }
 
     /**
-     * 完成阶段 3 综合面评：关闭 PlanNotebook 未结子任务，生成维度评分卡并将薄弱点写入情景记忆（分类 weakness）。
+     * 完成阶段 3 综合复盘：关闭 PlanNotebook 未结子任务，生成维度评分卡并将薄弱点写入情景记忆（分类 weakness）。
      */
     public InterviewScorecard concludeInterview(String rawUserId,
                                                 int principleScore,
@@ -244,7 +244,7 @@ public class MockInterviewStateService {
                 if (subTask.index() == plan.subtasks().size() - 1) {
                     planNotebook.updateSubtask(userId, subTask.index(), SubTaskState.DONE, "已生成四维综合评分卡并沉淀薄弱点");
                 } else {
-                    planNotebook.updateSubtask(userId, subTask.index(), SubTaskState.DONE, "合并至综合面评收尾");
+                    planNotebook.updateSubtask(userId, subTask.index(), SubTaskState.DONE, "合并至综合复盘收尾");
                 }
             }
         }

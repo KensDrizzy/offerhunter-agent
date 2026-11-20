@@ -8,7 +8,8 @@ import com.git.hui.jobclaw.core.channel.ChannelConfig;
 import com.git.hui.jobclaw.core.configuration.ConfigurationManager;
 import com.git.hui.jobclaw.core.utils.SensitiveUtil;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.beans.BeanUtils;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -27,6 +28,8 @@ import java.util.Map;
 @Slf4j
 @Permission(role = UserRoleEnum.NORMAL)
 @RestController
+// AIDEV-NOTE: AI-GENERATED 绑定入口与渠道共用开关，关闭时不依赖渠道 Bean。
+@ConditionalOnProperty(name = "agent.channels.dingding.enabled", havingValue = "true", matchIfMissing = true)
 @RequestMapping("/api/dingding")
 public class DingDingBotBinder implements ChannelBinder {
     private final DingDingBotProperties dingDingBotProperties;
@@ -60,17 +63,22 @@ public class DingDingBotBinder implements ChannelBinder {
     private List<DingDingBotProperties.DingDingBotAccount> getMyConfig() {
         Long userId = ReqInfoContext.getReqInfo().getUserId();
         var map = dingDingBotProperties.getAccounts();
-        return map.getOrDefault(String.valueOf(userId), new ArrayList<>());
+        return map == null ? List.of() : map.getOrDefault(String.valueOf(userId), List.of());
     }
 
     /**
      * 获取当前用户绑定的钉钉机器人列表
      */
-    @GetMapping("/list")
     public List<DingDingBotProperties.DingDingBotAccount> list() {
         var userAccounts = getMyConfig();
         // 返回时隐藏敏感信息
-        return userAccounts.stream().peek(config -> config.setAppSecret(SensitiveUtil.securityReturn(config.getAppSecret()))).toList();
+        // AIDEV-NOTE: AI-GENERATED 脱敏副本，避免查询覆盖运行中账号密钥。
+        return userAccounts.stream().map(config -> {
+            var copy = new DingDingBotProperties.DingDingBotAccount();
+            BeanUtils.copyProperties(config, copy);
+            copy.setAppSecret(SensitiveUtil.securityReturn(config.getAppSecret()));
+            return copy;
+        }).toList();
     }
 
     /**

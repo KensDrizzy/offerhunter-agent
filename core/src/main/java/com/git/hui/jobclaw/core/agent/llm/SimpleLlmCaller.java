@@ -35,7 +35,7 @@ import java.util.function.Function;
 
 /**
  * 基础单轮/自定义上下文大模型调用器，统一纳入配额守卫（QuotaGuardMiddleware）、
- * 双层安全护栏与调用监控（LlmMonitorMiddleware），消除单轮调用统计与扣费盲区。
+ * 双层安全围栏与调用监控（LlmMonitorMiddleware），消除单轮调用统计与扣费盲区。
  *
  * @author YiHui
  * @date 2026/4/23
@@ -115,7 +115,7 @@ public class SimpleLlmCaller implements LlmCaller {
         String userId = user != null ? user.jobClawUserId() : ModelProviders.DEFAULT_PREFERENCE;
         var chatModel = (ChatModel) modelProviders.getModel(userId, model);
 
-        var sys = buildSystemPrompt(null);
+        // AIDEV-NOTE: AI-GENERATED 单轮提取未挂载工具，不能注入要求读文件的工作区指令。
         ReActAdvisor.Builder reactBuilder = ReActAdvisor.builder().chatModel(chatModel);
         if (customMiddlewares != null && !customMiddlewares.isEmpty()) {
             reactBuilder.middlewares(customMiddlewares);
@@ -141,9 +141,6 @@ public class SimpleLlmCaller implements LlmCaller {
                                 .build()
                 )
                 .defaultAdvisors(advisors);
-        if (sys != null) {
-            builder.defaultSystem(sys);
-        }
         log.info("[{}] init SimpleLlmCaller for {}", user != null ? user.agent() : "core", userId);
         return builder.build();
     }

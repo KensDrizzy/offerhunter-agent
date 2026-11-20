@@ -1,5 +1,7 @@
 "use client"
 
+import { QueryFeedback } from "@/components/ui/query-feedback";
+import { useConfigLoader } from "@/hooks/useConfigLoader";
 import Link from "next/link"
 import { useEffect, useMemo, useState } from "react"
 import { useSearchParams } from "next/navigation"
@@ -111,9 +113,9 @@ export default function GatherSourcesPage() {
     )
   }, [sources])
 
-  useEffect(() => {
+  const configState = useConfigLoader(() => Promise.all([
     getConfigValue("gather", "GatherTargetTypeEnum").then(setTypes)
-  }, [])
+  ]))
 
   useEffect(() => {
     setQuery((current) => ({
@@ -173,6 +175,8 @@ export default function GatherSourcesPage() {
       setReRunLoadingId(null)
     }
   }
+
+  if (configState.loading || configState.error) return <QueryFeedback {...configState} />;
 
   return (
     <div className="min-h-screen bg-surface-muted">
@@ -368,8 +372,8 @@ export default function GatherSourcesPage() {
           </div>
 
           <div className="flex items-center justify-between border-t border-surface-border px-5 py-4 text-sm text-content-tertiary">
-            <span>共 {total} 个采集源，当前显示 {sources.length} 个</span>
-            <div className="flex items-center gap-3">
+            <span>共 {total} 个采集源</span>
+            {totalPages > 1 && <div className="flex items-center gap-3">
               <Button
                 variant="outline"
                 size="sm"
@@ -387,7 +391,7 @@ export default function GatherSourcesPage() {
               >
                 下一页
               </Button>
-            </div>
+            </div>}
           </div>
         </section>
       </div>

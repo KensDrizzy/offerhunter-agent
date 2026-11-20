@@ -6,7 +6,7 @@
 
 版本:
 
-- nodejs v18.19.0
+- Node.js 20 及以上版本
 
 ```bash
 pnpm install

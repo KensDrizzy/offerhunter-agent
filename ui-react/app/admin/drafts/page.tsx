@@ -1,4 +1,6 @@
 "use client"
+import { QueryFeedback } from "@/components/ui/query-feedback";
+import { useConfigLoader } from "@/hooks/useConfigLoader";
 import { useState, useEffect, useMemo, useCallback, type MouseEvent as ReactMouseEvent, type ReactNode } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { ExternalLink, FileSearch, Loader2, Search, Trash2, X } from "lucide-react"
@@ -338,12 +340,15 @@ export default function DraftsPage() {
         }
     }
 
+    const configState = useConfigLoader(() => Promise.all([
+        getConfigValue('oc', 'CompanyTypeEnum').then(setCompanyTypes),
+        getConfigValue('oc', 'RecruitmentTypeEnum').then(setRecruitmentTypes),
+        getConfigValue('oc', 'RecruitmentTargetEnum').then(setRecruitmentTarget),
+        getConfigValue('oc', 'DraftProcessEnum').then(setProcessStates)
+    ]));
+
     useEffect(() => {
         fetchData()
-        getConfigValue('oc', 'CompanyTypeEnum').then(setCompanyTypes);
-        getConfigValue('oc', 'RecruitmentTypeEnum').then(setRecruitmentTypes);
-        getConfigValue('oc', 'RecruitmentTargetEnum').then(setRecruitmentTarget);
-        getConfigValue('oc', 'DraftProcessEnum').then(setProcessStates);
         // eslint-disable-next-line
     }, [page, pageSize, query])
 
@@ -452,7 +457,7 @@ export default function DraftsPage() {
             }
 
             setBatchDeleteOpen(false)
-            toast({ title: "批量删除成功", description: `已删除 ${successIds.length} 条草稿` })
+            toast({ title: `已删除 ${successIds.length} 条草稿` })
             await fetchData()
         } catch (err: any) {
             toast({ title: "批量删除失败", description: err?.message || "未知错误", variant: "destructive" })
@@ -563,6 +568,8 @@ export default function DraftsPage() {
             return false
         }
     }
+
+  if (configState.loading || configState.error) return <QueryFeedback {...configState} />;
 
     return (
         <div className="min-h-screen bg-surface-muted">

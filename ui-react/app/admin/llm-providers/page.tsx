@@ -37,6 +37,7 @@ import {
 
 const API_STYLE_OPTIONS = [
     {value: "openai", label: "OpenAI 兼容"},
+    {value: "gemini", label: "Gemini"},
     {value: "anthropic", label: "Anthropic"},
 ];
 
@@ -301,7 +302,7 @@ export default function AdminLlmProvidersPage() {
         setSaving(true);
         try {
             await saveAdminLlmProvider(buildProviderReq(validated));
-            toast({title: "保存成功", description: "供应商配置已写入全局配置"});
+            toast({title: "供应商已保存"});
             setSheetOpen(false);
             await loadProviders();
         } catch (error) {
@@ -328,7 +329,7 @@ export default function AdminLlmProvidersPage() {
         setDefaultSaving(true);
         try {
             await saveAdminLlmProviderDefaults(defaults);
-            toast({title: "保存成功", description: "默认文本模型和默认视觉模型已更新"});
+            toast({title: "默认模型已更新"});
             await loadProviders();
         } catch (error) {
             toast({
@@ -367,7 +368,7 @@ export default function AdminLlmProvidersPage() {
         setDeleting(true);
         try {
             await deleteAdminLlmProvider(deleteTarget);
-            toast({title: "删除成功", description: "数据库中的供应商配置已删除"});
+            toast({title: "供应商配置已删除"});
             setDeleteTarget(null);
             await loadProviders();
         } catch (error) {
@@ -408,7 +409,7 @@ export default function AdminLlmProvidersPage() {
                     </AlertDescription>
                 </Alert>
             ) : (
-                <div className="space-y-4"><div className="flex items-center justify-between gap-4"><p className="text-sm text-slate-500">管理已接入的模型服务与可用模型。</p><Button onClick={openCreateSheet}><Plus className="h-4 w-4"/>添加供应商</Button></div><div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                <div className="space-y-4"><div className="flex justify-end"><Button onClick={openCreateSheet}><Plus className="h-4 w-4"/>添加供应商</Button></div><div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
                     {rows.map(({provider, config}) => (
                         <ProviderCard
                             key={provider}
@@ -446,7 +447,7 @@ export default function AdminLlmProvidersPage() {
                     <AlertDialogHeader>
                         <AlertDialogTitle>删除供应商配置</AlertDialogTitle>
                         <AlertDialogDescription>
-                            确定删除 {deleteTarget ? getProviderDisplayName(deleteTarget, providers[deleteTarget]) : ""} 的数据库配置吗？如果 YAML 中仍有内置配置，运行时会继续使用内置配置兜底。
+                            确定删除 {deleteTarget ? getProviderDisplayName(deleteTarget, providers[deleteTarget]) : ""} 的配置吗？删除后将使用 YAML 中的同名配置（如有）。
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>

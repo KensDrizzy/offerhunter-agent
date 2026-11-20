@@ -14,6 +14,7 @@ import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
 
@@ -47,6 +48,8 @@ public class TieredModelRouter {
 
     @Setter
     @Autowired(required = false)
+    // AIDEV-NOTE: AI-GENERATED 用户服务依赖模型，延迟到路由请求时解析。
+    @Lazy
     private IUserService userService;
 
     public TieredModelRouter() {

@@ -23,11 +23,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * ReAct 算力配额守卫中间件：
+ * Agent Loop 算力配额守卫中间件：
  * - setContext：调用前预占额度，不足抛出 BizException(QUOTA_EXHAUSTED)
  * - afterReasoning：累加每轮迭代真实输入输出 Token
  * - onComplete：按实际消耗多退少补结算
- * - onError：异常冲正释放冻结额度
+ * - onError：异常释放冻结额度
  */
 @Slf4j
 @Order(10)
@@ -51,7 +51,7 @@ public class QuotaGuardMiddleware implements ReActMiddleware {
                 .build();
     }
 
-    // AI-GENERATED AIDEV-NOTE: ReAct 推理前预占配额，结束时汇总多轮迭代真实 Usage 结算或冲正
+    // AI-GENERATED AIDEV-NOTE: 推理前预占配额，结束时汇总多轮真实 Usage 结算或释放
     @Override
     public void setContext(ChatClientRequest request, String chatId) {
         if (!properties.isEnabled() || quotaManager == null || request == null) {

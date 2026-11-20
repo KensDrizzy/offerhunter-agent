@@ -6,7 +6,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import java.time.Duration;
 
 /**
- * 输入与输出双层安全护栏配置属性
+ * 输入与输出双层安全围栏配置属性
  */
 @Data
 @ConfigurationProperties(prefix = "agent.guardrails")

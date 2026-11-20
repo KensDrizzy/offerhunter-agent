@@ -69,7 +69,6 @@ public class UserJobApplicationService implements IJobApplicationService {
                 .filter(e -> e.getState() != null && !e.getState().equals(OcStateEnum.DELETED.getValue()))
                 .orElseThrow(() -> new BizException(StatusEnum.RECORDS_NOT_EXISTS, ocId));
 
-        String normalizedStage = normalizeStage(stage);
         Date now = new Date();
         UserJobApplicationEntity entity = applicationRepository.findByUserIdAndOcId(userId, ocId)
                 .orElseGet(() -> new UserJobApplicationEntity()
@@ -77,6 +76,8 @@ public class UserJobApplicationService implements IJobApplicationService {
                         .setOcId(ocId)
                         .setCreateTime(now));
 
+        // AIDEV-NOTE: AI-GENERATED 匹配结果更新未指定阶段时，保留已有投递进度。
+        String normalizedStage = StringUtils.isNotBlank(stage) ? normalizeStage(stage) : normalizeStage(entity.getStage());
         entity.setState(1);
         entity.setStage(normalizedStage);
         if (matchScore != null) {

@@ -10,9 +10,9 @@ import org.springframework.stereotype.Component;
 import java.util.List;
 
 /**
- * ReAct 中间件的日志实现
+ * Agent Loop 中间件的日志实现
  * <p>
- * 在 ReAct 循环的各个阶段记录详细日志，包括：
+ * 在 Agent Loop 的各个阶段记录详细日志，包括：
  * - 推理前后的消息内容
  * - 工具调用的请求和响应
  * - 循环的完成和错误信息

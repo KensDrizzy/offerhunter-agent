@@ -2,7 +2,7 @@
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Select,
   SelectContent,
@@ -21,6 +21,7 @@ import {
 
 const API_STYLE_OPTIONS = [
   { value: "openai", label: "OpenAI 兼容" },
+  { value: "gemini", label: "Gemini" },
   { value: "anthropic", label: "Anthropic" },
 ];
 
@@ -128,7 +129,7 @@ export default function PreferenceSection() {
   const getAvailableModels = (type: string): string[] => {
     const providers = getProvidersConfig();
     const models: string[] = [];
-    
+
     Object.entries(providers).forEach(([providerName, config]) => {
       if (config.models) {
         config.models.forEach((model) => {
@@ -142,7 +143,7 @@ export default function PreferenceSection() {
             ASR: ["asr"],
             TTS: ["tts"],
           };
-          
+
           const allowedTypes = modelTypeMap[modelType] || [];
           if (allowedTypes.includes(type.toLowerCase()) || 
               (type === "text" && modelType === "TEXT") ||
@@ -152,18 +153,18 @@ export default function PreferenceSection() {
         });
       }
     });
-    
+
     return models;
   };
 
   const handleModelPreferenceChange = async (type: string, value: string) => {
     if (!value || value === "__empty__") return;
-    
+
     setLoading(true);
     try {
       const currentModels = preference.models ? { ...preference.models } : {};
       (currentModels as any)[type] = value;
-      
+
       await updateUserPreference({ models: currentModels });
       setPreference({ ...preference, models: currentModels });
       toast({
@@ -225,7 +226,7 @@ export default function PreferenceSection() {
     const apiStyle = config?.apiStyle || provider.replace("@", "");
     const option = API_STYLE_OPTIONS.find(o => o.value === apiStyle);
     const displayProvider = config?.displayName?.trim() || config?.provider?.replace("@", "") || provider.replace("@", "");
-    
+
     if (apiStyle === "openai" && displayProvider) {
       return `OpenAI - ${displayProvider}`;
     }
@@ -331,9 +332,9 @@ export default function PreferenceSection() {
         }
         return provider.startsWith("@") ? provider : `@${provider}`;
       };
-      
+
       const finalProvider = normalizeProviderName(providerForm.provider || editingProvider, editingProvider);
-      
+
       const providerReq: UpdateProviderReq = {
         provider: finalProvider,
         apiKey: providerForm.apiKey,
@@ -346,7 +347,7 @@ export default function PreferenceSection() {
         transcriptionPath: providerForm.transcriptionPath,
       };
       await updateUserPreference({ provider: providerReq });
-      
+
       const providers = getProvidersConfig();
       const providerKey = finalProvider;
       providers[providerKey] = {
@@ -433,12 +434,12 @@ export default function PreferenceSection() {
         type: modelForm.type,
         multimodal: modelForm.multimodal,
       };
-      
+
       await updateUserPreference({ 
         provider: { provider: editingModelProvider },
         model: modelReq
       });
-      
+
       const providers = getProvidersConfig();
       const providerConfig = providers[editingModelProvider] || {};
       const models = providerConfig.models || [];
@@ -479,7 +480,7 @@ export default function PreferenceSection() {
       const models = providerConfig.models || [];
       const deleteModel = models[index];
       const deleteModelName = deleteModel?.name;
-      
+
       if (deleteModelName) {
         await updateUserPreference({ 
           provider: { provider },
@@ -527,9 +528,6 @@ export default function PreferenceSection() {
         <Card>
           <CardHeader>
             <CardTitle className="text-base">画像收集方式</CardTitle>
-            <CardDescription>
-              选择如何收集您的个人画像：AI 生成问题或预设问题
-            </CardDescription>
           </CardHeader>
           <CardContent>
             <Select
@@ -554,33 +552,28 @@ export default function PreferenceSection() {
         <Card>
           <CardHeader>
             <CardTitle className="text-base">通知渠道优先级</CardTitle>
-            <CardDescription>
-              按选择顺序设置通知渠道的优先级
-            </CardDescription>
           </CardHeader>
           <CardContent>
             <div className="space-y-2">
               {CHANNEL_OPTIONS.map((channel) => {
                 const selectedChannels = preference.channels || [];
                 const isSelected = selectedChannels.includes(channel.value);
-                
+
                 return (
-                  <div
+                  <label
                     key={channel.value}
                     className={`flex items-center gap-3 p-3 border rounded-lg cursor-pointer transition-colors ${
                       isSelected ? "bg-primary/10 border-primary" : "hover:bg-muted"
                     }`}
-                    onClick={() => {
-                      const newChannels = isSelected
-                        ? selectedChannels.filter(c => c !== channel.value)
-                        : [...selectedChannels, channel.value];
-                      handleChannelsChange(newChannels);
-                    }}
                   >
                     <input
                       type="checkbox"
                       checked={isSelected}
-                      onChange={() => {}}
+                      disabled={loading}
+                      onChange={() => {
+                        const newChannels = isSelected ? selectedChannels.filter(c => c !== channel.value) : [...selectedChannels, channel.value];
+                        void handleChannelsChange(newChannels);
+                      }}
                       className="w-4 h-4"
                     />
                     <span className="font-medium">{channel.label}</span>
@@ -589,27 +582,24 @@ export default function PreferenceSection() {
                         优先级: {selectedChannels.indexOf(channel.value) + 1}
                       </span>
                     )}
-                  </div>
+                  </label>
                 );
               })}
             </div>
           </CardContent>
         </Card>
 
-        <details className="rounded-xl border border-slate-200 p-4"><summary className="cursor-pointer text-sm font-medium">高级设置 · 模型与 API</summary><p className="my-3 text-xs leading-6 text-slate-500">通常可以直接使用系统默认模型；需要自定义服务时再调整以下配置。</p>
+        <details className="rounded-xl border border-slate-200 p-4"><summary className="mb-4 cursor-pointer text-sm font-medium">模型与 API（可选）</summary>
         <Card>
           <CardHeader>
             <CardTitle className="text-base">模型偏好配置</CardTitle>
-            <CardDescription>
-              选择您偏好的模型，用于不同的任务场景
-            </CardDescription>
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {MODEL_PREFERENCE_TYPES.map((type) => {
                 const currentValue = preference.models?.[type.value as keyof typeof preference.models] || "";
                 const availableModels = getAvailableModels(type.value);
-                
+
                 return (
                   <div key={type.value} className="flex items-center gap-3">
                     <label className="w-28 text-sm font-medium">{type.label}</label>
@@ -645,9 +635,6 @@ export default function PreferenceSection() {
         <Card>
           <CardHeader>
             <CardTitle className="text-base">API 配置</CardTitle>
-            <CardDescription>
-              添加和管理您的 API Key 配置
-            </CardDescription>
           </CardHeader>
           <CardContent>
             <div className="flex justify-end mb-4">
@@ -742,7 +729,7 @@ export default function PreferenceSection() {
                             </div>
                           ) : (
                             <div className="text-center py-4 text-muted-foreground text-sm">
-                              暂无模型，请点击"添加模型"按钮添加
+                              暂无模型
                             </div>
                           )}
                         </div>
@@ -753,7 +740,7 @@ export default function PreferenceSection() {
               </div>
             ) : (
               <div className="text-center py-8 text-muted-foreground">
-                暂无 API 配置，点击"添加 API"按钮添加
+                暂无 API 配置
               </div>
             )}
           </CardContent>
@@ -767,7 +754,7 @@ export default function PreferenceSection() {
             <h3 className="text-lg font-semibold mb-4">
               {editingProvider ? "编辑 API 配置" : "添加 API 配置"}
             </h3>
-            
+
             <div className="space-y-4">
               <div>
                 <label className="text-sm font-medium">API 风格</label>
@@ -902,7 +889,7 @@ export default function PreferenceSection() {
             <h3 className="text-lg font-semibold mb-4">
               {editingModelIndex >= 0 ? "编辑" : "添加"}模型
             </h3>
-            
+
             <div className="space-y-4">
               <div>
                 <label className="text-sm font-medium">模型名称</label>

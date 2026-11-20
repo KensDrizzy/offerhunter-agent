@@ -57,6 +57,10 @@ public class WebConfig implements WebMvcConfigurer {
                     protected Resource resolveResourceInternal(HttpServletRequest request,
                                                                String requestPath,
                                                                List<? extends Resource> locations, ResourceResolverChain chain) {
+                        // AIDEV-NOTE: AI-GENERATED 缺失 API 走 404，不能伪装为成功的首页 HTML。
+                        if (requestPath.equals("api") || requestPath.startsWith("api/")) {
+                            return null;
+                        }
                         for (Resource location : locations) {
                             try {
                                 Resource resource = location.createRelative(requestPath);

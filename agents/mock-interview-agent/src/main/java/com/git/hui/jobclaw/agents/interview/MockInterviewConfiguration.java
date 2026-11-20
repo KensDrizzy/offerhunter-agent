@@ -13,7 +13,7 @@ import org.springframework.core.io.Resource;
 import java.io.IOException;
 
 /**
- * 状态化模拟面试智能体模块自动装配配置。
+ * 状态化模拟面试 Agent 模块自动装配配置。
  */
 @AutoConfiguration(after = PlanNotebookAutoConfiguration.class)
 @ComponentScan(basePackageClasses = MockInterviewConfiguration.class)

@@ -81,9 +81,14 @@ export function useWebSocket(userId?: number) {
         || msg.content?.match(/当前会话绑定的 Agent：[\s\S]*?\*\*([a-zA-Z_]+)\*\*/);
       if (match) setCurrentAgent(match[1]);
       else if (msg.content?.includes("当前会话未绑定任何Agent")) setCurrentAgent("default");
-      if (backendMsgId?.startsWith("state_")) return;
     }
-    setWaiting(false);
+    if (backendMsgId?.startsWith("state_")) return;
+    if (msg.type !== "stream") setWaiting(false);
+    // AIDEV-NOTE: AI-GENERATED 带岗位命令也会绑定 Agent，完成后读取服务端真实会话。
+    if (msg.type === "text" || msg.type === "stream_done" || msg.type === "error") {
+      try { wsClient.sendMessage({ msgId: `state_${Date.now()}`, message: "/current" }); }
+      catch { /* 断连时由重连流程同步 */ }
+    }
 
     // ---- stream_done：结束流式状态 ----
     if (msg.type === "stream_done") {

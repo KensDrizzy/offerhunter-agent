@@ -122,7 +122,7 @@ public class ReActAdvisor implements CallAdvisor, StreamAdvisor {
             return firstResponse;
         }
 
-        // 进入 ReAct 循环
+        // 进入 Agent Loop
         List<Message> messages = new ArrayList<>(request.prompt().getInstructions());
         messages.add(output);
         ReactLoopResult loopResult = runReactLoop(messages, toolCalls, request, 1, chatId, terminated);
@@ -145,7 +145,7 @@ public class ReActAdvisor implements CallAdvisor, StreamAdvisor {
     }
 
     /**
-     * 同步执行 ReAct 循环（工具调用本质上是阻塞的）
+     * 同步执行 Agent Loop（工具调用本质上是阻塞的）
      *
      * @return ReactLoopResult 包含最终响应、工具执行结果和迭代次数；达到最大迭代次数时返回 null
      */
@@ -217,7 +217,7 @@ public class ReActAdvisor implements CallAdvisor, StreamAdvisor {
     // ==================== 非阻塞流式 ReAct 核心 ====================
 
     /**
-     * 流式 ReAct 循环：发射首个推理的 chunks（实时 pass-through），
+     * 流式 Agent Loop：发射首个推理的 chunks（实时 pass-through），
      * 在流结束后聚合检查工具调用，若有则执行工具并递归流式下一次推理。
      */
     private Flux<ChatClientResponse> streamWithReAct(
@@ -318,7 +318,7 @@ public class ReActAdvisor implements CallAdvisor, StreamAdvisor {
 
     /**
      * 直接调用 ChatModel.stream()（不经过 Advisor Chain），
-     * 用于 ReAct 循环中后续迭代的流式推理
+     * 用于 Agent Loop中后续迭代的流式推理
      */
     private Flux<ChatClientResponse> callModelDirectStream(
             List<Message> messages,
@@ -342,10 +342,10 @@ public class ReActAdvisor implements CallAdvisor, StreamAdvisor {
                         .build());
     }
 
-    // ==================== ReAct 循环核心 ====================
+    // ==================== Agent Loop核心 ====================
 
     /**
-     * ReAct 循环的结果容器，包含最终响应和工具执行结果
+     * Agent Loop的结果容器，包含最终响应和工具执行结果
      *
      * @param finalResponse 模型最终响应（无工具调用时的 ChatClientResponse）
      * @param toolResponses 所有迭代的工具执行结果
@@ -507,7 +507,7 @@ public class ReActAdvisor implements CallAdvisor, StreamAdvisor {
 
     /**
      * 直接调用 ChatModel（不经过 Advisor Chain）
-     * 用于 ReAct 循环中的后续推理，避免重复触发 Memory 等 Advisor
+     * 用于 Agent Loop中的后续推理，避免重复触发 Memory 等 Advisor
      */
     private ChatResponse callModelDirect(List<Message> messages, ChatClientRequest request, String chatId,
                                          AtomicBoolean terminated) {

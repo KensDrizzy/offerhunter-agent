@@ -1,4 +1,5 @@
 "use client";
+import { QueryFeedback } from "@/components/ui/query-feedback";
 import {useEffect, useState} from "react";
 import {fetchLlmCalls, fetchLlmOverview, fetchLlmCallDetail, LlmCall, LlmCallDetail, LlmOverview} from "@/lib/api";
 
@@ -16,6 +17,8 @@ export default function LlmMonitorPage() {
     const [total, setTotal] = useState(0);
     const size = 20;
     const totalPages = Math.ceil(total / size);
+    const [detailError, setDetailError] = useState<string>("");
+    const [detailId, setDetailId] = useState<string>("");
     const [detail, setDetail] = useState<LlmCallDetail | null>(null);
 
     const load = async (p: number) => {
@@ -27,8 +30,9 @@ export default function LlmMonitorPage() {
         finally { setLoading(false); }
     };
     const openDetail = async (id: string) => {
+        setDetailId(id); setDetailError("");
         try { setDetail(await fetchLlmCallDetail(true, id)); }
-        catch { setError("调用详情加载失败，请重试。"); }
+        catch { setDetailError("调用详情加载失败"); }
     };
     useEffect(() => { void load(1); }, []);
     const metrics = [
@@ -40,6 +44,7 @@ export default function LlmMonitorPage() {
     return <main className="p-4 sm:p-6 space-y-6">
         <header className="flex items-center justify-between gap-4"><h1 className="text-base font-semibold text-slate-800">模型调用记录</h1><Button variant="outline" disabled={loading} onClick={() => load(page)}><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}/>刷新</Button></header>
         {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}
+        {detailError && <QueryFeedback error={detailError} onRetry={() => openDetail(detailId)} />}
         <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">{metrics.map(([k, v]) =>
             <div key={String(k)} className="rounded-2xl border border-slate-200 bg-white p-5">
                 <div className="text-xs text-slate-500">{k}</div>
@@ -63,7 +68,7 @@ export default function LlmMonitorPage() {
                     <th></th>
                 </tr>
                 </thead>
-                <tbody>{(loading || !calls.length) && <tr><td colSpan={12} className="py-16 text-center text-slate-400">{loading ? "正在加载调用记录…" : error ? "暂时无法显示记录" : "还没有模型调用记录，运行 Agent 任务后可在这里查看。"}</td></tr>}{!loading && calls.map(c => <tr className="border-b cursor-pointer hover:bg-gray-50" key={c.id} onClick={() => openDetail(c.id)}>
+                <tbody>{(loading || error || !calls.length) && <tr><td colSpan={12} className="py-16 text-center text-slate-400">{loading ? "正在加载调用记录…" : error ? "暂时无法显示记录" : "暂无调用记录"}</td></tr>}{!loading && !error && calls.map(c => <tr className="border-b cursor-pointer hover:bg-gray-50" key={c.id} onClick={() => openDetail(c.id)}>
                     <td className="p-3">{new Date(c.createTime).toLocaleString()}</td>
                     <td>{c.nickName || c.jobClawUserId || "-"}</td>
                     <td>{c.channel || "-"}</td>
@@ -80,7 +85,7 @@ export default function LlmMonitorPage() {
             </table>
         </div>
 
-        {totalPages > 1 && <div className="flex justify-center gap-2">
+        {!error && totalPages > 1 && <div className="flex justify-center gap-2">
             <button disabled={loading || page <= 1} onClick={() => load(page - 1)} className="rounded border px-3 py-1 disabled:opacity-40">上一页</button>
             <span className="px-3 py-1">{page} / {totalPages}</span>
             <button disabled={loading || page >= totalPages} onClick={() => load(page + 1)} className="rounded border px-3 py-1 disabled:opacity-40">下一页</button>
@@ -91,7 +96,7 @@ export default function LlmMonitorPage() {
 }
 
 function AdminDetailModal({detail, onClose}: { detail: LlmCallDetail; onClose: () => void }) {
-    return <Dialog open onOpenChange={open => !open && onClose()}><DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto rounded-2xl"><DialogHeader><DialogTitle>调用详情</DialogTitle></DialogHeader>
+    return <Dialog open onOpenChange={open => !open && onClose()}><DialogContent aria-describedby={undefined} className="max-h-[85vh] max-w-2xl overflow-y-auto rounded-2xl"><DialogHeader><DialogTitle>调用详情</DialogTitle></DialogHeader>
             <div className="space-y-3 text-sm">
                 <Row label="用户" value={detail.invocation.nickName || detail.invocation.jobClawUserId} />
                 <Row label="渠道" value={detail.invocation.channel} />

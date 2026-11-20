@@ -1,4 +1,6 @@
 "use client"
+import { QueryFeedback } from "@/components/ui/query-feedback";
+import { useConfigLoader } from "@/hooks/useConfigLoader";
 import { useEffect, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { Loader2, Search, X } from "lucide-react"
@@ -81,8 +83,7 @@ export default function JobsPage() {
         if (!ocToDelete) return;
         updateOcState({ id: ocToDelete.id as number, state: -1 }).then((res) => {
             toast({
-                title: "成功",
-                description: "已删除",
+                title: "已删除",
             })
             setJobOffers(jobOffers.filter((offer) => offer.id != ocToDelete.id))
             setIsDialogOpen(false)
@@ -98,7 +99,7 @@ export default function JobsPage() {
 
     const handleSave = (offer: JobOffer) => {
         submitOcEntry({ ...offer, id: offer.id }).then((res) => {
-            toast({ title: '保存成功', description: '职位信息已保存' })
+            toast({ title: '职位已保存' })
             setJobOffers(jobOffers.map((o) => (o.id === offer.id ? offer : o)))
             setEditingOffer(null)
         }).catch((e) => {
@@ -108,7 +109,7 @@ export default function JobsPage() {
 
     const handleOcStateChange = async (id: number, state: number) => {
         updateOcState({ id: id, state: state }).then((res) => {
-            toast({ title: '状态更新成功', description: '职位状态已更新' })
+            toast({ title: '职位状态已更新' })
             setJobOffers(jobOffers.map((o) => (o.id === id ? { ...o, state: state } : o)))
         }).catch((e) => {
             toast({ title: '状态更新失败', description: e.message })
@@ -130,11 +131,14 @@ export default function JobsPage() {
         }
     }
 
+    const configState = useConfigLoader(() => Promise.all([
+        getConfigValue('oc', 'CompanyTypeEnum').then(setCompanyTypes),
+        getConfigValue('oc', 'RecruitmentTypeEnum').then(setRecruitmentTypes),
+        getConfigValue('oc', 'RecruitmentTargetEnum').then(setRecruitmentTarget)
+    ]));
+
     useEffect(() => {
         fetchData()
-        getConfigValue('oc', 'CompanyTypeEnum').then(setCompanyTypes);
-        getConfigValue('oc', 'RecruitmentTypeEnum').then(setRecruitmentTypes);
-        getConfigValue('oc', 'RecruitmentTargetEnum').then(setRecruitmentTarget);
         // eslint-disable-next-line
     }, [page, pageSize, filters])
 
@@ -173,6 +177,8 @@ export default function JobsPage() {
         const query = params.toString()
         router.replace(query ? `/admin/jobs?${query}` : "/admin/jobs")
     }
+
+  if (configState.loading || configState.error) return <QueryFeedback {...configState} />;
 
     return (
         <div className="min-h-screen bg-surface-muted">

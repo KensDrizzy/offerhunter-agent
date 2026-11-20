@@ -27,7 +27,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
- * 人岗多维匹配评分与差距诊断业务智能体。
+ * 岗位匹配度诊断与简历差距分析业务 Agent。
  *
  * // AI-GENERATED AIDEV-NOTE: 绑定 JOB_MATCH 意图，调用 JobMatchTools 生成诊断报告并入看板。
  */

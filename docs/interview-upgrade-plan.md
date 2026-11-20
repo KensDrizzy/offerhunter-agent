@@ -1,0 +1,293 @@
+# JobClaw 源码升级计划（供 Codex / Gemini 迭代落地）
+
+本文件按 `ai-article` 规范与《派聪明》`interview-upgrade-plan.md` 标准生成，汇总了撰写四大模块（开篇词、工程篇、大厂篇、面试篇）共 20 篇教程、逐模块核查真实源码时发现的现状与生产目标差距。每条均标明模块、源码位置、当前现状与升级目标。
+
+## 并行派单切分建议（零文件冲突）
+
+为了同时让 Codex 和 Gemini 高效干活且互不踩踏文件，可按目录所有权拆成三个并行工作单：
+
+- **工单 A（Harness、IM 网关与模型容灾）**：仅修改 `core/**`、`channels/**`、`providers/**`。重点处理钉钉 VIP 拦截漏 `return null`、微信 ClawBot 心跳布尔条件笔误、WebSocket `/chat.stop` 主动中断与断线续传、`TieredModelRouter` 半开探测锁与流式首包后禁切、`ContextBudgetAdvisor` 工具消息成对裁剪、`InputGuardrailAdvisor` 覆盖 `ToolResponseMessage`、`QuotaGuardMiddleware` 流取消释放与 BPE 估算。
+- **工单 B（混合检索、受控采集与求职业务 Agent）**：仅修改 `plugins/**`、`agents/**`。重点处理 `CjkBigramAnalyzer` 保留 `Node.js`/`.NET` 点号、学历 `IntPoint` 向下兼容范围过滤、批量建索引微批向量化、三层画像与模拟面试薄弱项统一复用分段锁加 `ATOMIC_MOVE`、提前结束面试剔除未考察阶段、`UrlSafetyValidator` 防 DNS Rebinding 与站点级限流冷却。
+- **工单 C（应用装配、权限安全、数据库索引、MCP 与容器化部署）**：仅修改 `app/**`、根目录 `Dockerfile` / `docker-compose.yaml` / `launch.sh` / `pom.xml` / `.gitignore` / `readme.md`。重点处理 `AdminGlobalEnvConfigController` 补 `@Permission(ADMIN)`、`SessionHelper` JWT 过期毫秒换算、`OcDataSourceInitializer` 缺省端口与 `utf8mb4`、`AdminLlmProviderTestService` 百炼探测与 SSRF 校验、`TaskHandler` 订阅游标推进、投递看板改删注销旧提醒、`DraftHitlReview` 原子条件抢占审批与飞书审批卡片监听、孤儿冻结配额定时巡检、可选 Redis 分布式限流去重模块与生产多阶段镜像编排。
+
+## P0：核心可靠性、流式中断与状态恢复
+
+- [ ] **[build-deploy] `launch.sh / Dockerfile / docker-compose.yaml`**（关联第 07 篇）
+  - 现状：仓库根目录缺少面向生产交付的多阶段 Dockerfile 与 docker-compose.yaml，且旧版 launch.sh 仍硬编码 JAVA_HOME=/usr/lib/jvm/java-17 与 -Xmx1g，未挂载外部持久化 workspace 目录也未启用 ZGC。
+  - 目标：新增基于 eclipse-temurin:21-jre-jammy 的 Spring Boot 分层 Dockerfile（固化 Playwright 1.52.0 Chromium 系统依赖与 fonts-noto-cjk）及 docker-compose.yaml（配置 shm_size: 1gb、MySQL 8 健康检查、可选 Redis ha Profile 与 /data/jobclaw/workspace 卷挂载），并将 launch.sh 升级至 JDK 21 + 分代 ZGC。
+- [ ] **[channels-dingding] `channels/dingding/src/main/java/com/git/hui/jobclaw/channels/DingDingBotChannel.java`**（关联第 10 篇）
+  - 现状：DingDingBotChannel.java L158-160 在 ChannelScope.VIP 分支发送“属于VIP专享”拦截提示后漏写了 return null，导致普通用户请求仍会继续构造 ChannelReceiveMessage 流向下游 MsgRouter。
+  - 目标：在 errorResponse(...) 后立即补齐 return null（与 FeiShuBotChannel L233 对齐），在通道入口截断非 VIP 用户对 VIP 专享机器人的请求。
+- [ ] **[channels-wechat-clawbot] `channels/wechat-clawbot/src/main/java/com/git/hui/jobclaw/channels/WeChatClawBotChannel.java`**（关联第 10 篇）
+  - 现状：WeChatClawBotChannel.java L222 心跳节流条件写为 if (!force || now - lastUpdate < 300_000)，布尔运算符误用 ||，导致首条消息注册完回调后（后续 force=false），5 分钟周期落盘更新 contextToken 失效。
+  - 目标：将节流判断修正为 if (!force && now - lastUpdateHeatBeatTime.getOrDefault(key, 0L) < 1000L * 60 * 5)，同时在 WeixinApiClient.executeRequest 中将 timeoutMs 绑定至 HttpClient5 RequestConfig。
+- [ ] **[增量岗位订阅雷达与异步任务执行器 (core/tasks + app/user)] `core/src/main/java/com/git/hui/jobclaw/core/tasks/TaskHandler.java; app/src/main/java/com/git/hui/jobclaw/user/service/UserInterestService.java`**（关联第 12 篇）
+  - 现状：user_interest.last_pushed_oc_id 与 findByPushEnabled 仅完成建表与接口声明；TaskHandler 查增量岗位时硬编码传入 afterOcId=null 且构造空 UserInterestRecommendReq 未带用户订阅过滤条件，推送后未回写推进游标，新岗上架事件也无订阅监听器触发主动推送。
+  - 目标：新增订阅游标服务契约并在 app 层实现，按 userId 读取 UserInterestEntity 订阅过滤条件与 last_pushed_oc_id 执行 id > cursor 升序增量检索，跨 IM 通道确认送达（delivered=true）后原子推进 last_pushed_oc_id 至本批最大 ocId，并监听新岗发布事件触发增量匹配推送。
+- [ ] **[web-admin-security] `app/src/main/java/com/git/hui/jobclaw/web/controller/admin/AdminGlobalEnvConfigController.java:38-41`**（关联第 16 篇）
+  - 现状：AdminGlobalEnvConfigController 类及方法漏写 @Permission(role = UserRoleEnum.ADMIN)，且 PermissionCheckInterceptor 对无注解控制器默认按 UserRoleEnum.ALL 放行，匿名请求可读写或删除全局 LLM 供应商配置并触发外部连通性探测
+  - 目标：为 AdminGlobalEnvConfigController 补齐 @Permission(role = UserRoleEnum.ADMIN)，并在 PermissionCheckInterceptor 中对 /api/admin/** 路径增加默认 ADMIN 角色强校验兜底
+- [ ] **[channels/jobclaw-websocket] `channels/jobclaw-websocket/src/main/java/com/git/hui/jobclaw/channels/websocket/WebSocketChannel.java`**（关联第 17 篇）
+  - 现状：WebSocketChannel.sendStreamResponse 调用 stream.subscribe(...) 时未保存返回的 Reactor Disposable 句柄，且 WsChatController 未暴露 /chat.stop 中断指令端点；同时流式分片仅缓存在方法栈局部变量 StringBuilder 中，未持久化生成状态与递增分片序号支撑弱网断线续传。
+  - 目标：按 (userId, msgId) 维护活跃流 Disposable 映射并在 WsChatController 增加带会话归属校验的 /chat.stop 端点调用 dispose() 断开上游大模型流；新增双模流式生成状态与增量分片序号缓存（TTL 30 分钟），支持客户端重连后按 (msgId, lastSeq) 续传补齐。
+- [ ] **[core/bus & core/tasks] `core/src/main/java/com/git/hui/jobclaw/core/bus/DefaultChannelEventPublisher.java`**（关联第 17 篇）
+  - 现状：DefaultChannelEventPublisher.publishProactiveMessage 仅检查 ChannelRegistry 中是否存在历史心跳构造函数即异步发布 MessageResponseEvent 并立即返回 true，MsgRouter.onMessageResponse 异步忽略 channel.responseToUser 返回值，且 WebSocketChannel 会话全部断开后心跳回调仍残留，导致网页离线时后台任务误判推送成功而不触发飞书/钉钉/微信备选降级。
+  - 目标：为 Channel 增加实时可达性探活接口（如核查 WsSessionManager.hasActiveSession(userId) 及微信有效 contextToken），并在主动推送降级路径同步调用目标通道下发接口校验真实回执，同时将渠道路由元数据持久化至 MySQL/Redis 防重启丢失。
+- [ ] **[core/router] `core/src/main/java/com/git/hui/jobclaw/core/router/intent/impl/FileSystemSessionAgentBinder.java`**（关联第 17 篇）
+  - 现状：MsgRouter 在调用意图分类前先检查 FileSystemSessionAgentBinder.needsIntentRecognition，而该方法在 6 小时绑定未过期且非 /reset 命令时一律返回 false，导致候选人在 6 小时窗口内无法用自然语言切换跨领域新话题（IntentBasedAgentRouter.shouldKeepAgent 被短路跳过）；同时 save 方法使用无锁 TRUNCATE_EXISTING 覆盖写且漏存了 intentHistory。
+  - 目标：在 6 小时绑定有效期内先执行零成本 L0/L1 高置信意图探测，若识别到原绑定 Agent 不支持的跨领域高置信新意图（>= 0.9）则放行进入 IntentBasedAgentRouter 执行权限核验与绑定迁移；落盘会话 YAML 时补齐 Guava Striped 分段锁、临时文件 ATOMIC_MOVE 原子替换与 intentHistory 序列化。
+- [ ] **[core/providers] `core/src/main/java/com/git/hui/jobclaw/core/providers/TieredModelRouter.java`**（关联第 18 篇）
+  - 现状：TieredModelRouter#isCircuitOpen 在冷却时间到期后直接返回 false 放行所有并发请求；MonitoredFailoverChatModel#streamFromIndex 在流式输出中途抛错时也会无条件触发 onErrorResume 切换备用模型重跑，若前序模型已吐出部分字符会导致新旧回答拼接错乱。
+  - 目标：引入 HALF_OPEN 半开状态与 AtomicBoolean 单请求 CAS 探测锁防止恢复瞬间惊群冲击上游；流式故障转移增加首帧已发出标记（emittedChunk），仅在首帧未发出前静默切换备用模型，首帧已发出后中断流并触发配额释放。
+- [ ] **[agents/identity-collector-agent] `agents/identity-collector-agent/src/main/java/com/git/hui/jobclaw/agents/identity/user/UserIdentityManager.java`**（关联第 18 篇）
+  - 现状：FileSystemChatMemoryRepository 与 FileSystemEpisodicMemory 已接入 Striped 分段锁与临时文件 ATOMIC_MOVE，但 UserIdentityManager、UserAgentSoulManager、UserAgentInfoManager 仍直接调用 Files.writeString(..., TRUNCATE_EXISTING) 原地截断覆盖写 user.md、soul.md、info.md，并发读写存在读到空文件或半截画像的风险。
+  - 目标：将三层用户画像文件的读写统一收拢至按 userId 哈希的 Striped<Lock> 分段锁，并采用同目录 UUID 临时文件配合 StandardCopyOption.ATOMIC_MOVE 原子替换落盘。
+- [ ] **[core/tasks + app/user (多租户订阅增量推送)] `core/src/main/java/com/git/hui/jobclaw/core/tasks/TaskHandler.java, app/src/main/java/com/git/hui/jobclaw/user/service/UserInterestService.java`**（关联第 19 篇）
+  - 现状：user_interest 表虽已新增 last_pushed_oc_id 且 OcRepository.findIncrementalPublished 已实现主键游标查询，但 TaskHandler.fetchMatchedJobs 调用 findIncrementalJobs(null, req, 5) 时硬编码 afterOcId = null 且未加载用户真实订阅条件，同时 executeTask 在调用 notifyUser 前先标记任务完成，全渠道离线失败时不保留待补推状态也未更新游标。
+  - 目标：在 core 层抽象用户订阅推送接口由 app 层实现，读取用户真实订阅筛选条件与 last_pushed_oc_id 执行主键游标增量查询；仅当 notifyUser 至少一个 IM 渠道确认送达返回 true 后，再以 GREATEST(last_pushed_oc_id, :maxOcId) 原子推进单调游标，全渠道离线时保持原游标不变并进入延迟补推队列。
+- [ ] **[agents/mock-interview-agent + core/memory (模拟面试薄弱项记录)] `agents/mock-interview-agent/src/main/java/com/git/hui/jobclaw/agents/interview/MockInterviewStateService.java, agents/mock-interview-agent/src/main/java/com/git/hui/jobclaw/agents/interview/InterviewWeaknessMemoryRecorder.java, core/src/main/java/com/git/hui/jobclaw/core/agent/memory/episodic/FileSystemEpisodicMemory.java`**（关联第 19 篇）
+  - 现状：候选人提前结束模拟面试时，MockInterviewStateService.concludeInterview 先将未开启的 TODO 阶段全部标为 DONE，随后 normalizeWeaknesses 在 weaknesses 为空且未考察维度分数低于 75 时自动补入兜底短板文案写入 episodic-memory.yaml；同时 InterviewWeaknessMemoryRecorder 绕过 FileSystemEpisodicMemory 的分段锁覆写文件，且检索时未给 weakness 类别加权。
+  - 目标：收尾前先记录各阶段真实执行状态，从未进入 IN_PROGRESS 的 TODO 阶段标记为未考察跳过，将其从综合评分加权分母及低分兜底推断中剔除；统一委托 FileSystemEpisodicMemory.addFacts 复用 64 路分段锁与临时文件 ATOMIC_MOVE 落盘，并在 computeRelevance 中为 weakness 类别增加召回权重。
+- [ ] **[core/guardrails (工具返回报文间接提示词注入闭环隔离)] `core/src/main/java/com/git/hui/jobclaw/core/guardrails/InputGuardrailAdvisor.java`**（关联第 20 篇）
+  - 现状：InputGuardrailAdvisor.inspectAndSanitize 仅遍历并隔离 UserMessage 实例中的不可信标签与提示词注入特征，对于 ReAct 多轮循环中途由浏览器抓取工具返回并封装进 ToolResponseMessage 的外部网页正文尚未自动执行同等扫描与 <untrusted_content> 边界转义包裹。
+  - 目标：在 ReAct 工具结果回填上下文前及 InputGuardrailAdvisor 中同步覆盖 ToolResponseMessage，统一执行高危注入扫描与闭合标签实体转义包裹。
+
+## P1：分布式扩展、多供应商容错与外部生态联调
+
+- [ ] **[app/eval] `app/src/test/java/com/git/hui/jobclaw/eval/JobClawOfflineEvalSuiteTest.java`**（关联第 02 篇）
+  - 现状：JobClawOfflineEvalSuiteTest 当前通过 InMemoryJpaRepositoryStubs 内存仓储桩与 deterministicSemanticEmbed 确定性嵌入执行 100 题机制回归（30 题意图 + 25 题抽取 + 30 题混合检索 + 15 题护栏），尚未挂载真实 MySQL 8 容器与在线 Embedding/LLM 端到端评测 Profile。
+  - 目标：新增基于 Testcontainers MySQL 8 与可选在线模型（DeepSeek / DashScope）的端到端集成基准评测 Profile，验证真实数据库唯一索引并发防重、乐观锁行级竞争与在线语义向量召回指标。
+- [ ] **[core/providers] `core/src/main/java/com/git/hui/jobclaw/core/providers/TieredModelRouter.java`**（关联第 03 篇）
+  - 现状：MonitoredFailoverChatModel.streamFromIndex 使用 onErrorResume 无条件捕获流式异常并切换备用候选模型；若主模型已向客户端输出部分流式分片后发生网络中断，切换备用模型会导致新旧两段回复拼接错乱。
+  - 目标：在流式订阅中引入 AtomicBoolean chunkEmitted 首包输出状态位，仅在尚未发出任何有效正文或工具调用分片前发生超时与 5xx 错误时自动故障切换至健康备用供应商；一旦已输出分片则直接终止流并触发 RELEASE 释放归还预占配额。
+- [ ] **[app/eval] `app/src/test/java/com/git/hui/jobclaw/eval/JobClawOfflineEvalSuiteTest.java`**（关联第 03 篇）
+  - 现状：当前 100 题离线回归套件默认装配 InMemoryJpaRepositoryStubs 内存桩验证乐观锁并发配额与Checkpoint挂起恢复，混合检索评测使用 32 维确定性概念向量桩 deterministicSemanticEmbed，尚未分离出基于真实 MySQL 行锁与在线向量模型的集成评测任务。
+  - 目标：保留现有毫秒级离线契约回归单测，并新增 @Tag("online-eval") 真实集成评测套件：通过 Testcontainers MySQL 8 实测 16 线程 @Version 乐观锁与唯一键幂等冲突，接入在线 text-embedding-v4 与 gte-rerank-v2 记录真实召回率、NDCG 及单题 Token 成本。
+- [ ] **[root-docs] `readme.md`**（关联第 04 篇）
+  - 现状：readme.md 第 27、134、135 行仍指向已迁入 archive 的旧文档路径（docs/03、架构篇/01-... 与 docs/02、工程篇/02-...），且第 23 行业务 Agent 仅列举 3 个、第 122-129 行 IM 系统命令漏掉 /match、/interview 与 /model
+  - 目标：将 readme.md 底部与正文文档链接同步更新至重构后的四大专栏分组（01、开篇词 ~ 04、面试篇）与 docs/getting-started.md，并补齐 job-match-agent、mock-interview-agent 及 /match、/interview、/model 斜杠命令说明
+- [ ] **[root-build] `pom.xml`**（关联第 04 篇）
+  - 现状：根 pom.xml 第 134 行声明了 src/main/resources-env/${env} 资源过滤但未在顶层 properties 定义默认 <env>dev</env>，且第 138-143 行在根聚合层直接挂载了未开启 skip 的 spring-boot-maven-plugin
+  - 目标：在根 pom.xml 的 <properties> 中补充默认 <env>dev</env> 防止单独编译非 app 模块时字面量目录解析偏差，并将可执行打包插件收敛至 app/pom.xml（或在根 pom.xml 默认配置 <skip>true</skip>）
+- [ ] **[app / providers-ali] `app/src/main/resources/db/changelog/llm_provider_config_260618.sql`**（关联第 05 篇）
+  - 现状：后台与 global_env_config 种子脚本（llm_provider_config_260618.sql）及 application.yml 仅预置了 deepseek、silicon、step 三家供应商元数据，尚未预置 api-style 为 ali 的阿里百炼（DashScope text-embedding-v3 / qwen）默认供应商卡片，开发者需手动新增 ali 供应商条目。
+  - 目标：在 Liquibase 供应商元数据变更集与 application.yml 中预置 agent.ai.providers.ali 默认模板（含 api-style=ali、默认 Base URL 与 text-embedding-v3 模型条目，api-key 留空待填），实现开箱即填百炼 Key。
+- [ ] **[plugins/job-library] `plugins/job-library/src/main/java/com/git/hui/jobclaw/plugins/jobs/JobLibraryAutoConfiguration.java`**（关联第 05 篇）
+  - 现状：JobLibraryAutoConfiguration 仅读取独立配置项 jobclaw.search.rerank.bailian.api-key，且 .env.example 未列出该可选环境变量，与后台已配置的阿里百炼供应商密钥未联动复用。
+  - 目标：在 .env.example 补充可选的 BAILIAN_RERANK_API_KEY 注释项，并支持当 jobclaw.search.rerank.bailian.api-key 未单独指定时自动回退读取后台 global_env_config 中已启用的 ali 供应商 API Key。
+- [ ] **[app / 数据源前置初始化] `app/src/main/java/com/git/hui/jobclaw/web/config/init/OcDataSourceInitializer.java`**（关联第 06 篇）
+  - 现状：autoInitDatabase() 直接拼接 url.getPort() 与 url.getRawQuery()，当 JDBC URL 省略显式端口（getPort() 返回 -1）或无查询串（getRawQuery() 为 null）时会拼出非法连接串；且 CREATE DATABASE IF NOT EXISTS 未显式声明 DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci，information_schema 查询采用字符串拼接 Statement。
+  - 目标：对缺省端口兜底为 3306、空查询参数安全拼接，改用 PreparedStatement 查询 information_schema.schemata，并在 CREATE DATABASE IF NOT EXISTS 中显式指定 DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci，消除服务端默认 latin1 实例下的多字节字符隐患。
+- [ ] **[app / 后台供应商连通性探测] `app/src/main/java/com/git/hui/jobclaw/web/service/AdminLlmProviderTestService.java`**（关联第 06 篇）
+  - 现状：isSupportedApiStyle() 仅放行 openai 与 anthropic 两种协议，选择项目内置的 ali（阿里百炼 DashScope）协议测试时直接提示不支持；且对管理员提交的自定义 Base URL 未接入 UrlSafetyValidator 做内网与元数据地址 SSRF 拦截，存在携带 Bearer API Key 探测内网端点的边界风险。
+  - 目标：补齐 ali（DashScope 原生/兼容端点）协议的 max_tokens=1 最小连通性探测分支，并在发起 HTTP 探测前复用全局 UrlSafetyValidator 校验 Base URL 域名解析 IP（拦截 127.0.0.0/8、169.254.169.254 与私网网段，开发态按配置白名单放行本地 Ollama/vLLM）。
+- [ ] **[app] `app/src/main/resources-env/prod/application-dal.yaml`**（关联第 07 篇）
+  - 现状：生产数据访问配置仅声明了 jobclaw.runtime.environment: prod、Liquibase 开关与基础 JDBC URL（固定 useSSL=false），未像 dev/application-dal.yaml 那样显式配置 ddl-auto: none、下划线命名策略及 HikariCP 生产连接池参数。
+  - 目标：在 prod/application-dal.yaml 中补齐 spring.jpa.hibernate.ddl-auto: none、CamelCaseToUnderscoresNamingStrategy、show-sql: false，增加可环境变量覆盖的 DATABASE_USE_SSL 与 HikariCP 连接池参数（maximum-pool-size、minimum-idle、connection-timeout）。
+- [ ] **[core / app] `core/src/main/java/com/git/hui/jobclaw/core/guardrails/GuardrailConfiguration.java`**（关联第 07 篇）
+  - 现状：GuardrailConfiguration 通过 @ConditionalOnMissingBean(RateLimiterSpi.class) 提供了进程内 GuavaSlidingWindowRateLimiter，McpApiTokenService 使用本地 Guava Cache 做分钟桶计数，但尚未提供由 jobclaw.infra.redis.enabled=true 激活的分布式 Redis 限流、Webhook 事件幂等去重与全局字典热缓存实现。
+  - 目标：新增基于 @ConditionalOnProperty(name = "jobclaw.infra.redis.enabled", havingValue = "true") 的可选 Redis 自动装配模块，提供 Redis Lua 滑动窗口 RateLimiterSpi、飞书/微信/支付回调 event_id SET NX 幂等过滤器以及 CommonDict 跨实例失效热缓存。
+- [ ] **[app] `app/src/main/java/com/git/hui/jobclaw/web/config/WxPayConfig.java / app/src/main/java/com/git/hui/jobclaw/web/controller/front/WxController.java`**（关联第 07 篇）
+  - 现状：WxPayConfig.getPrivateKeyContent() 在读取非 PEM 文本、非 Base64 的私钥路径时仅调用 ClassLoader 读取类路径资源，不支持容器只读挂载的宿主机外部文件路径（如 file:/etc/jobclaw/cert/apiclient_key.pem）；同时 WxController.callBack 留有 fixme 注释尚未校验微信公众号回调签名（WX_SECURITY_CHECK_TOKEN）。
+  - 目标：扩展 WxPayConfig 支持 Spring Resource（file: 前缀与绝对文件系统路径）加载只读挂载的商户私钥文件，并在 WxController.callBack 中当 WX_SECURITY_CHECK_TOKEN 非空时强制校验微信回调 signature、timestamp、nonce 的 SHA-1 签名。
+- [ ] **[app (MCP 服务端检索)] `app/src/main/java/com/git/hui/jobclaw/oc/mcp/OcMcpService.java`**（关联第 08 篇）
+  - 现状：OcMcpService.queryRecommendOcListForUser 仍调用 OcService.searchOcList 走 JPA 数据库条件查询且固定返回最多 20 条记录，尚未复用 Lucene 9.12.3 混合检索引擎与折算月薪区间、标准化技术标签过滤能力。
+  - 目标：将 MCP 职位查询工具接入 HybridJobSearchEngine 混合检索与多维重排接口，支持薪资上下限数值过滤、语义相近词召回及可配置条数上限。
+- [ ] **[app (MCP 令牌限流)] `app/src/main/java/com/git/hui/jobclaw/oc/mcp/token/McpApiTokenService.java`**（关联第 08 篇）
+  - 现状：McpApiTokenService.minuteRateBuckets 固定使用进程内 Guava Cache<String, AtomicInteger> 做每分钟调用频次计数，单实例精确生效，但水平扩容多实例部署时各节点独立计数会导致实际放行上限成倍放大。
+  - 目标：抽象 MCP 分钟级令牌限流计数器 SPI，默认保留本地 Guava 缓存实现，开启外部 Redis 扩展时自动切换为基于 Lua 脚本的分布式原子滑动窗口限流。
+- [ ] **[core (JSON 序列化栈边界治理)] `core/src/main/java/com/git/hui/jobclaw/core/agent/extraction/StructuredBatchExtractor.java`**（关联第 09 篇）
+  - 现状：core 层 StructuredBatchExtractor 与 JsonUtil 仍引入 com.fasterxml.jackson.databind.ObjectMapper 解析 Spring AI BeanOutputConverter 生成的 JSON Schema，core/pom.xml 仍显式依赖 Jackson 2 的 jackson-databind。
+  - 目标：将 core 层 AI Schema 解析、批量提取器与通用 JsonUtil 全面迁移至 Spring Boot 4 与 Spring AI 2.0 同源的 tools.jackson.databind.json.JsonMapper（Jackson 3），仅在 app 层微信 XML 与微信支付 SDK 适配包内封闭保留 Jackson 2。
+- [ ] **[core-router] `core/src/main/java/com/git/hui/jobclaw/core/router/intent/impl/FileSystemSessionAgentBinder.java`**（关联第 10 篇）
+  - 现状：FileSystemSessionAgentBinder.java#save（L200-220）仅将 boundAgent 的 5 个键值写入 YAML 头信息，未序列化 intentHistory 列表，且未调用 renew 做滑动续期；SESSION_BASE 硬编码相对路径 workspace/sessions。
+  - 目标：在 YAML 持久化与反序列化中完整读写最近 10 条 intentHistory 列表，注入 ${agent.workspace} 统一工作空间根路径，并在命中有效会话绑定时支持滑动续期。
+- [ ] **[core-bus-tasks] `core/src/main/java/com/git/hui/jobclaw/core/tasks/TaskHandler.java`**（关联第 10 篇）
+  - 现状：DefaultChannelEventPublisher#publishProactiveMessage 只要查到历史心跳回调 Function 即投递异步事件并返回 true，异步线程中通道实际下发失败（如 WebSocket 已离线或微信令牌过期）时 TaskHandler 无法感知并回退下一通道。
+  - 目标：为主动推送引入通道在线存活预检或同步投递结果回执，仅在实际通道确认可送达时返回 true，确保首选通道失效时可靠顺延至备用活跃通道。
+- [ ] **[core-channel] `core/src/main/java/com/git/hui/jobclaw/core/channel/AbsStreamChannel.java`**（关联第 10 篇）
+  - 现状：DingDingBotChannel（L103-107）与 FeiShuBotChannel（L162-166）在 SDK 回调中先创建流式 AI 卡片再进入 AbsChannel#processMessage 幂等校验；AbsStreamChannel.ActiveAiCardCache 使用无界 ConcurrentHashMap 未设过期回收；且全仓暂无 Redis 分布式防重 SPI 实现。
+  - 目标：将流式卡片初始化移至 processMessage 幂等判重通过之后，避免重推产生空转卡片；将 ActiveAiCardCache 替换为带 TTL 与容量上限的 Guava Cache；抽象 MessageDedupSpi 支持集群切换 Redis SET NX EX。
+- [ ] **[channels-websocket] `channels/jobclaw-websocket/src/main/java/com/git/hui/jobclaw/channels/websocket/WsChatController.java`**（关联第 10 篇）
+  - 现状：WsChatController 被全局扫描且强注入 WebSocketChannel（未加条件注解），当配置 agent.channels.websocket.enabled=false 时应用启动会抛 NoSuchBeanDefinitionException。
+  - 目标：为 WsChatController 同步加上 @ConditionalOnProperty(name = "agent.channels.websocket.enabled", havingValue = "true", matchIfMissing = true)，并新增常驻状态查询入口保持四端一致。
+- [ ] **[VIP 状态化模拟面试官 (agents/mock-interview-agent)] `agents/mock-interview-agent/src/main/java/com/git/hui/jobclaw/agents/interview/MockInterviewStateService.java; agents/mock-interview-agent/src/main/java/com/git/hui/jobclaw/agents/interview/InterviewWeaknessMemoryRecorder.java`**（关联第 12 篇）
+  - 现状：区分“已提问薄弱点 vs 未考察项”目前仅在 mock-interview-agent-prompt.md 第 20 行做提示词软约束；SessionInterviewContext 未记录各阶段是否实际提问作答，候选人中途提前结束时 normalizeWeaknesses 会按低于 75 分的维度硬塞未考察兜底弱点；且 InterviewWeaknessMemoryRecorder 直接 TRUNCATE_EXISTING 覆盖写 episodic-memory.yaml，未加租户分段锁与临时文件 ATOMIC_MOVE。
+  - 目标：在 SessionInterviewContext 记录已实际考察阶段集合与追问轨迹，concludeInterview 仅允许已作答阶段产出 weakness，新增 untestedDimensions 单独展示不落盘；记忆写入统一复用 FileSystemEpisodicMemory 的用户级分段锁与 .tmp 原子替换机制。
+- [ ] **[嵌入式 Lucene 9 混合检索引擎 (plugins/job-library)] `plugins/job-library/src/main/java/com/git/hui/jobclaw/plugins/jobs/HybridJobSearchEngine.java; plugins/job-library/src/main/java/com/git/hui/jobclaw/plugins/jobs/JobLibraryAutoConfiguration.java; plugins/job-library/src/main/java/com/git/hui/jobclaw/plugins/jobs/BailianRemoteJobReranker.java`**（关联第 12 篇）
+  - 现状：① buildHardFilterQuery 对学历使用精确等值 TermQuery，导致硕士候选人漏召回支持向下投递的本科与不限学历岗位；② toDocument 在 synchronized(writeLock) 内逐条同步调用远程 Embedding 接口，存量岗位较多时阻塞启动与写锁；③ BailianRemoteJobReranker 仅读取静态配置文件属性，未联动后台“LLM供应商”动态配置，且远程打分后未叠加截止岗位 0.35 衰减系数。
+  - 目标：学历过滤改为整型等级 IntPoint.newRangeQuery(0, candidateEduRank) 向下兼容；批量建索引升级为微批向量化（Batch Embedding）与后台异步追平；百炼远程重排支持读取后台动态供应商凭据并统一叠加截止/关闭岗位 0.35 降权因子。
+- [ ] **[core/quota] `core/src/main/java/com/git/hui/jobclaw/core/quota/QuotaGuardMiddleware.java`**（关联第 14 篇）
+  - 现状：estimatePromptTokens 与无 Usage 兜底均按 Java String.length() 字符数估算，设置 maxTokens 时使用 Math.min 可能低估多轮 ReAct 工具循环消耗；Reactor 流被客户端取消订阅时若未触发终态回调会导致 frozenTokens 悬空。
+  - 目标：接入仓库已引入的 jtokkit 按真实 BPE 分词估算输入 Token，修正多轮预估上限计算公式，并在流式 doOnCancel 钩子与后台巡检任务中自动释放超时悬挂的 RESERVE 冻结流水。
+- [ ] **[app/user-quota] `app/src/main/java/com/git/hui/jobclaw/user/service/JpaQuotaManager.java`**（关联第 14 篇）
+  - 现状：未引入模型价格倍率（轻量模型与高单价旗舰模型均按 1:1 扣减原始 Token），且 user_quota_account 未记录会员周期包到期时间，会员过期后未自动回收或降档默认日免费额度。
+  - 目标：按 ModelInfo 输入输出百万 Token 单价引入扣费折算倍率，在 user_quota_account 增加 vip_expire_time 字段联动跨天检查做过期惰性降档，并新增定时巡检清理崩溃残留的超时冻结单。
+- [ ] **[core/guardrails] `core/src/main/java/com/git/hui/jobclaw/core/guardrails/GuavaSlidingWindowRateLimiter.java`**（关联第 14 篇）
+  - 现状：默认限流器基于单机进程内 Guava Cache 维护双端时间戳队列，多实例水平扩容时各节点独立计数，无法跨实例共享单用户每分钟 30 次限流窗口。
+  - 目标：基于 RateLimiterSpi 扩展实现 Redis Sorted Set + Lua 原子滑动窗口限流器，在集群环境下通过条件配置开启跨节点统一限流。
+- [ ] **[app/oc-mcp] `app/src/main/java/com/git/hui/jobclaw/oc/mcp/WechatBlogPublishService.java`**（关联第 14 篇）
+  - 现状：publishTodayOcInfo 构建 ChatClient 时未注入 List<McpAsyncClient> 挂载 AsyncMcpToolCallbackProvider，也未走统一受监控与配额管控的 LlmCaller；OcMcpService 入口尚未校验 ReqInfoContext 中的 mcpScopes 且底层仍调用旧版 SQL 查询。
+  - 目标：为内容发布服务挂载可选 AsyncMcpToolCallbackProvider 并接入统一 LlmCaller，同时在 OcMcpService 入口校验 mcpScopes 权限范围并切换至 HybridJobSearchEngine 混合检索引擎。
+- [ ] **[app/llm-monitor] `app/src/main/java/com/git/hui/jobclaw/llm/service/LlmMonitorPersistenceListener.java`**（关联第 14 篇）
+  - 现状：监控持久化监听器使用无参 @Async 与消息路由共用默认无界队列线程池（未装饰 TtlExecutors）且逐条执行单行 INSERT；LlmMonitorMiddleware 仅在 setContext 快照模型信息，故障转移降级后仍按原主模型核算单价。
+  - 目标：声明独立有界且经 TtlExecutors 包装的 @Async("llmMonitorExecutor") 线程池并改为环形缓冲按批 saveAll 落库；在 afterReasoning 实时读取故障转移后实际生效的模型单价，并为 aggregateOverview 增加时间范围过滤参数。
+- [ ] **[app/llm] `app/src/main/resources/db/changelog/db.changelog-master.xml`**（关联第 15 篇）
+  - 现状：app/src/main/resources/db/changelog/llm_monitor_260615.sql 与 llm/dao/entity/ 仅落地了 llm_invocation 与 llm_request 两张表，Agent Loop内单步工具执行耗时与结果仅输出内存 Observation Span，未在 MySQL 持久化独立工具调用审计表。
+  - 目标：新增 Liquibase 幂等变更集创建 llm_tool_call 工具执行明细审计表（含 invocation_id、request_id、iteration_no、tool_name、arguments_sample、result_sample、duration_ms、outcome），并在 LlmMonitorMiddleware 与 LlmMonitorPersistenceListener 中异步落盘。
+- [ ] **[app/user] `app/src/main/java/com/git/hui/jobclaw/user/dao/repository/UserRepository.java`**（关联第 15 篇）
+  - 现状：user_info 新增了 ding_ding_user_id 与 fei_shu_user_id 且 UserRepository 提供按渠道 ID 查询方法，但仅 wx_id 建有索引；user_recharge.trade_no 缺少数据库级唯一约束与超时关单联合索引；UserRepository.updateRoleById 的 @Param 名称与 JPQL 占位符不一致。
+  - 目标：通过 Liquibase 为 user_info 补齐 idx_ding_user_id、idx_feishu_user_id、idx_login_name 索引，为 user_recharge 补齐 uk_trade_no(trade_no) 唯一约束与 idx_status_expire(status, pre_pay_expire_time) 联合索引，并修正 updateRoleById 参数绑定。
+- [ ] **[user-auth] `app/src/main/java/com/git/hui/jobclaw/user/helper/SessionHelper.java:62`**（关联第 16 篇）
+  - 现状：application.yml 配置 jobclaw.jwt.expire 默认值为 2592000（按 30 天秒数填写且占位符重复 JOBCLAW_JOB_CLAW_），而 SessionHelper.genSession 按毫秒相加，导致默认会话令牌仅 43.2 分钟即过期
+  - 目标：统一改为毫秒计算（* 1000L 或默认值 2592000000L）或改用 Spring Duration 配置绑定，并修正环境变量占位符为 JOBCLAW_JWT_EXPIRE
+- [ ] **[oc-search-mcp] `app/src/main/java/com/git/hui/jobclaw/web/controller/front/OcController.java:33-53, app/src/main/java/com/git/hui/jobclaw/oc/mcp/OcMcpService.java:35-56`**（关联第 16 篇）
+  - 现状：前台 POST /api/oc/list 与 MCP 工具 OcMcpService.queryRecommendOcListForUser 仍调用 OcRepository.findList 纯 SQL LIKE 查询，OcSearchReq 缺少 keyword 自由检索词字段未委托 HybridJobSearchEngine；且 OcMcpService 漏设 PUBLISHED 状态过滤与 mcpScopes 权限核验
+  - 目标：在 OcSearchReq 新增 keyword 字段并在有关键词时委托 Lucene 9.12.3 HybridJobSearchEngine 执行 BM25+HNSW+RRF 混合检索；在 OcMcpService 强制限定 state=PUBLISHED 并校验 oc:read 权限范围
+- [ ] **[channels-im] `channels/dingding/src/main/java/com/git/hui/jobclaw/channels/DingDingBotBinder.java:87-126, channels/feishu/src/main/java/com/git/hui/jobclaw/channels/FeiShuBotBinder.java:39-128`**（关联第 16 篇）
+  - 现状：钉钉与飞书渠道仅实现 /bind 缺少 /unbind 解绑接口；FeiShuBotBinder 构造器未调用 registerAccountChangeCallback() 导致配置修改后不自动热重连；bind 方法对 null scope 调用 name() 及 SensitiveUtil.securityReturn 对 null 密钥存在空指针隐患
+  - 目标：补齐 POST /api/dingding/unbind 与 POST /api/feishu/unbind 接口；在 FeiShuBotBinder 构造器注册配置变更回调；为 scope 增加默认 OWNER 兜底并在 SensitiveUtil 增加判空保护
+- [ ] **[core/channel] `core/src/main/java/com/git/hui/jobclaw/core/channel/AbsChannel.java`**（关联第 17 篇）
+  - 现状：AbsChannel.processedMsgCache 硬编码为单机进程内 Guava Cache<String, Boolean>（15 分钟过期、上限 5 万条），不支持多实例集群共享幂等状态，且未区分 PROCESSING 与 COMPLETED 状态，前置基础设施瞬时异常时未主动剔除未完成幂等键。
+  - 目标：抽象双模消息幂等存储 SPI（本地 Guava Cache 与可选 Redis SET NX EX 实现），区分 PROCESSING 与 SUCCEEDED 状态，在未触发下游计费副作用的前置瞬时异常兜底分支主动清除 PROCESSING 幂等键以放行合法重试补偿。
+- [ ] **[core/router] `core/src/main/java/com/git/hui/jobclaw/core/router/intent/classifier/KeywordIntentClassifier.java`**（关联第 17 篇）
+  - 现状：KeywordIntentClassifier 仅按固定顺序子串 contains 匹配取最高权重词，未检测“先别、不要、不想”等紧邻否定前缀，也未识别同一句中同时出现多个高分意图（如 >= 0.7 且分差极小）的转折复合句，存在排前意图误抢答风险。
+  - 目标：命中关键词时回看前向紧邻字符窗口施加强否定词扣分惩罚，并在检测到双意图高分冲突（top1 与 top2 均 >= 0.7 且分差 < 0.15）时主动将规则层置信度压低至阈值以下，平滑回退至 L2 LLMIntentClassifier 结合完整语序裁决。
+- [ ] **[core/agent/memory] `core/src/main/java/com/git/hui/jobclaw/core/agent/memory/ContextBudgetAdvisor.java`**（关联第 18 篇）
+  - 现状：ContextBudgetAdvisor#trimConversationWindow 按单条 Message 从新到旧逐条倒序截断，若预算边界恰好切在带 tool_calls 的 AssistantMessage 与紧随其后的 ToolResponseMessage 之间，会在窗口头部留下孤立的 tool 消息引发下游模型厂商返回 HTTP 400；同时包内 ContextBudgetAdvisor 与 SmartWindowChatMemory 存在两套口径不一致的 Token 估算逻辑。
+  - 目标：将滑动窗口回溯裁剪升级为按完整交互轮次及 [AssistantMessage(tool_calls) + ToolResponseMessage] 原子配对整体保留或淘汰，并抽取统一的零正则开销字符级 Token 估算组件。
+- [ ] **[core/agent/llm] `core/src/main/java/com/git/hui/jobclaw/core/agent/llm/SimpleLlmCaller.java`**（关联第 18 篇）
+  - 现状：SimpleLlmCaller#loadStaticWorkspaceInfo 兜底模板包含动态参数 {ENVIRONMENT_INFO}，若上层调用将该块拼入系统提示词首部且环境信息含动态变化字段，可能破坏跨轮次首块字节一致性；UserPreferenceBasedLlmCaller 在 initClient defaultSystem 与 buildSoulPrompt 中存在重复注入角色与画像文本的冗余分支。
+  - 目标：确保进入 Layer 1 至 Layer 3 稳定前缀区的文本剔除秒级动态环境变量，并收拢 UserPreferenceBasedLlmCaller 与 ContextBudgetAdvisor 的系统提示词组装入口，消除重复段检测开销。
+- [ ] **[plugins/playwright + app/gather (全路径SSRF与防DNS重绑定)] `plugins/playwright/src/main/java/com/git/hui/jobclaw/plugins/playwright/UrlSafetyValidator.java, app/src/main/java/com/git/hui/jobclaw/gather/service/OfferGatherService.java, app/src/main/java/com/git/hui/jobclaw/gather/service/GatherAiAgent.java`**（关联第 19 篇）
+  - 现状：UrlSafetyValidator 在 Playwright context.route('**/*') 钩子中完成 JVM 侧 DNS 解析校验后调用 route.resume() 放行，Chromium 独立网络进程会再次发起 DNS 查询，存在 TTL=0 的 DNS Rebinding 时间差绕过窗口；此外后台 OfferGatherService.gatherByHttpUrl 与 GatherAiAgent.crawlerHttpTable 直连 HTTP 抓取尚未统一接入 UrlSafetyValidator。
+  - 目标：将后台直连 HTTP 抓取入口统一收口接入 UrlSafetyValidator；针对高敏无头浏览器采集配置 Chromium 宿主解析规则锁定已通过校验的公网 IP，或由绑定已校验 IP 的受控 HTTP 客户端拉取报文后通过 route.fulfill 回填，消除二次独立 DNS 解析窗口。
+- [ ] **[app/agents (LangGraph4J断点审批并发控制与快照归档)] `app/src/main/java/com/git/hui/jobclaw/agents/AgentExecutor.java, app/src/main/java/com/git/hui/jobclaw/agents/hitl/DraftHitlReviewEntity.java, app/src/main/java/com/git/hui/jobclaw/agents/checkpoint/LangGraphCheckpointRepository.java`**（关联第 19 篇）
+  - 现状：AgentExecutor.approveHitlReview 与 rejectHitlReview 仅在 Java 内存中检查 reviewStatus 是否为 PENDING，DraftHitlReviewEntity 缺少乐观锁或数据库原子条件更新，多名管理员并发点击批准存在重复触发 updateState + resume 重复入库风险；且 langgraph_checkpoint 释放后仅软标记 released=1，缺少历史大字段归档清理任务。
+  - 目标：在 DraftHitlReviewRepository 中增加 UPDATE draft_hitl_review SET review_status = :target WHERE id = :id AND review_status = 'PENDING' 原子抢占审批权（受影响行数为 0 当场拒绝）；新增定时归档任务定期清理 released=1 且超过保留期的历史大体积Checkpoint记录。
+- [ ] **[plugins/job-library (技术词分词与学历向下兼容预过滤)] `plugins/job-library/src/main/java/com/git/hui/jobclaw/plugins/jobs/CjkBigramAnalyzer.java, plugins/job-library/src/main/java/com/git/hui/jobclaw/plugins/jobs/HybridJobSearchEngine.java`**（关联第 19 篇）
+  - 现状：CjkBigramAnalyzer 未将词中点号纳入合法技术词字符集导致 Node.js 与 .NET 被切碎，且仅识别小写转大写驼峰而未切分 JSONParser 等连续大写缩写前缀；HybridJobSearchEngine.buildHardFilterQuery 将学历做成 TermQuery 等值匹配（搜硕士会漏掉写着本科及以上或学历不限的岗位）。
+  - 目标：在 CjkBigramAnalyzer 中保留词中连接点号（如 node.js）与 .net 前缀特例，并补充连续大写转小写子词同位展开；将学历硬过滤升级为有序等级 IntPoint 范围查询（岗位最低学历等级 <= 候选人学历等级），兼容召回低门槛优质岗位。
+- [ ] **[core/quota (悬挂预占自动释放与分语种 Token 估算)] `core/src/main/java/com/git/hui/jobclaw/core/quota/QuotaGuardMiddleware.java`**（关联第 20 篇）
+  - 现状：QuotaGuardMiddleware.stateCache 将当轮推理状态保存在进程内 30 分钟过期的 Guava 缓存中，若容器在执行完 RESERVE 预占后、尚未执行 SETTLE 或 RELEASE 前遭遇宿主机断电或强制杀进程，user_quota_account.frozen_tokens 会残留孤儿冻结额度；且 estimatePromptTokens 仅按字符数累加估算输入 Token。
+  - 目标：新增定时悬挂预占巡检任务（扫描创建时间超过 15 分钟且无对应 SETTLE/RELEASE 记录的 RESERVE 流水，幂等调用 release 回收冻结量），并将预占估算升级为按中文字符与 ASCII 单词分权重的 Token 估算器。
+- [ ] **[app/oc/mcp (MCP 令牌真滑动窗口限流与 Scope 强校验)] `app/src/main/java/com/git/hui/jobclaw/oc/mcp/token/McpApiTokenService.java`**（关联第 20 篇）
+  - 现状：McpApiTokenService.verifyAndConsume 使用 sha256 + 分钟整除商（System.currentTimeMillis() / 60_000L）作为固定分钟桶计数，跨分钟边界存在双倍突发流量放行风险；且 PermissionCheckInterceptor 写入上下文的 mcpScopes 尚未在具体 MCP 工具方法上做细粒度读写权限校验。
+  - 目标：复用 RateLimiterSpi（本地滑动时间戳双端队列 + 生产可选 Redis Lua 滑动窗口）替代固定分钟桶，并在 MCP 工具执行切面校验令牌 scopes 权限集合。
+- [ ] **[app/oc/mcp (MCP 双向会话自动恢复与去反射非阻塞化)] `app/src/main/java/com/git/hui/jobclaw/oc/mcp/server/session/McpSessionService.java`**（关联第 20 篇）
+  - 现状：McpSessionService 已实现 saveSessionInfo 与基于反射读取 state 字段加 Mono.block() 的 autoInitSession，但升级至 Spring AI 2.0.0-M4 后尚未挂载自动拦截 /mcp/messages 的恢复过滤器，且 MCP 客户端侧缺少远端重启后的自动探活与退避重连封装。
+  - 目标：在 MCP 请求入口挂载非阻塞会话恢复切面串联 saveSessionInfo 与 autoInitSession（避免私有字段反射脆弱性），并在客户端工具调用代理层增加会话失效捕获与带抖动退避重连机制。
+
+## P2：在线评测、可观测导出与运维增强
+
+- [ ] **[pom.xml & app/test] `app/src/test/java/com/git/hui/jobclaw/ModulithStructureTest.java`**（关联第 02 篇）
+  - 现状：ModulithStructureTest 仅校验 app 模块内部六个业务子包（configs、oc、gather、user、llm、agents）无循环依赖，跨 22 个 Maven 子工程的单向依赖尚未配置编译期强拦截插件。
+  - 目标：在根 pom.xml 引入 Maven Enforcer bannedDependencies 规则或全局 ArchUnit 架构单测，在编译期强制锁死 channels、providers、plugins、agents 对 core 的单向依赖边界。
+- [ ] **[app/web & ui-react] `docs/getting-started.md`**（关联第 02 篇）
+  - 现状：岗位匹配度诊断差距诊断（/match）、VIP 四阶段模拟面试（/interview）与人工断点审批（HITL）后端逻辑与斜杠命令已就绪，部分工作台可视化卡片入口仍在收敛联调。
+  - 目标：补齐工作台一键发起岗位匹配度诊断、四阶段面试进度条及后台 HITL 断点差异比对审批的可视化交互入口，保持斜杠命令与 Web 界面体验一致。
+- [ ] **[app/user] `app/src/main/java/com/git/hui/jobclaw/user/service/JpaQuotaManager.java`**（关联第 03 篇）
+  - 现状：若多轮流式推理执行期间遭遇 JVM 进程强杀（kill -9）或宿主机掉电，对应调用的 RESERVE 预占流水无法走到 onComplete 或 onError 钩子，导致账户 frozen_tokens 长期滞留冻结状态。
+  - 目标：新增基于 JobRunr 的定时巡检对账任务，定期扫描创建时间超过 15 分钟且仅有 RESERVE 而无 SETTLE 或 RELEASE 终态流水的孤儿预占单，自动补写超时 RELEASE 释放流水并归还对应 frozen_tokens。
+- [ ] **[plugins/playwright] `plugins/playwright/src/main/java/com/git/hui/jobclaw/plugins/playwright/BrowserContextPool.java`**（关联第 03 篇）
+  - 现状：当前通过公平 Semaphore(4) 控制无痕 BrowserContext 并发上限并通过 context.route 挂载全路径 SSRF 拦截，但缺乏按目标招聘站点 host 维度的请求速率限制与反爬冷却表，多线程同时抓取同一招聘官网仍易连续触发 403/429。
+  - 目标：在浏览器并发池外层增加按目标域名分桶的令牌桶限流与短期冷却窗口，识别到 403/429 或验证码特征后对该域名开启短期冷却并立即返回结构化人工补录提示。
+- [ ] **[root-vcs] `.gitignore`**（关联第 04 篇）
+  - 现状：.gitignore 第 49-58 行排除了 workspace/channel、conversations、tasks、users、sessions、archives，但漏掉了本地持久化混合检索索引目录 workspace/lucene
+  - 目标：在 .gitignore 中新增 workspace/lucene/ 忽略规则，防止开发者本地启动生成 Lucene 9.12.3 职位索引文件后污染 git status 或引发 git pull 冲突
+- [ ] **[core / app] `core/src/main/java/com/git/hui/jobclaw/core/guardrails/GuavaSlidingWindowRateLimiter.java`**（关联第 05 篇）
+  - 现状：core 模块已定义 RateLimiterSpi 并提供默认的 GuavaSlidingWindowRateLimiter 进程内实现，但面向多实例生产部署的可选 Redis 分布式滑动窗口限流与 Webhook 去重实现尚未落地。
+  - 目标：新增受 jobclaw.infra.redis.enabled=true 条件控制的 Redis Lua 原子滑动窗口限流实现与幂等去重组件，完善单机 Guava 与集群 Redis 的无缝切换。
+- [ ] **[app] `app/src/main/resources-env/dev/application-ai.yaml`**（关联第 05 篇）
+  - 现状：dev 环境下的 application-ai.yaml 仍保留历史遗留的无默认值占位符（如 ${spark-api-key}、${openai-api-key}、${dashscope-api-key}），虽未触发强注入报错但易与后台动态供应商体系产生理解混淆。
+  - 目标：清理过时的静态占位符或补齐空默认值（如 ${dashscope-api-key:}），将模型密钥配置入口统一收拢至 global_env_config 动态供应商表。
+- [ ] **[app (权限与 MCP 拦截器)] `app/src/main/java/com/git/hui/jobclaw/web/hook/interceptor/PermissionCheckInterceptor.java`**（关联第 08 篇）
+  - 现状：PermissionCheckInterceptor.checkMcpPermission 验权通过后仅将 mcpScopes 存入 ReqInfoContext 上下文变量，尚未在具体 @Tool 方法执行前强制核对细粒度授权范围（如 oc:read），且端点路径采用精确 equals 匹配。
+  - 目标：增加 MCP 工具调用切面按令牌 scopes 字段执行方法级细粒度授权校验，并将 MCP 端点路径匹配升级为 AntPathMatcher 前缀通配以覆盖流式子会话路径。
+- [ ] **[app (Spring Modulith 架构边界守护)] `app/src/test/java/com/git/hui/jobclaw/ModulithStructureTest.java`**（关联第 09 篇）
+  - 现状：app 模块内 configs、oc、gather、agents、user、llm 六大业务域均声明为 ApplicationModule.Type.OPEN，且 constants、components、openapi、web 等顶层包尚未补充 @ApplicationModule 显式依赖白名单。
+  - 目标：为 constants、components、openapi、web 补齐 @ApplicationModule 依赖白名单，并将核心业务域逐步收紧为默认闭合模式加 @NamedInterface 显式暴露门面接口，阻止跨业务域越过 Service 直接注入内部 DAO 仓库。
+- [ ] **[core-cli-classifier] `core/src/main/java/com/git/hui/jobclaw/core/cli/SwitchAgentCommandHandler.java`**（关联第 10 篇）
+  - 现状：SwitchAgentCommandHandler 未重写 supports() 与 /agents 前缀重叠，无参输入 /agent 时 substring 抛越界异常；JobMatch/MockInterview 命令 supports() 仅匹配空格未兼容命令词后直接换行；KeywordIntentClassifier 使用 Map.copyOf 丢失了 LinkedHashMap 声明顺序；LLMIntentClassifier 黑名单漏了新增管控枚举且 Prompt 存在 REST 拼写笔误。
+  - 目标：统一用空白正则匹配斜杠命令边界并校验参数长度防越界；KeywordIntentClassifier 改用 Collections.unmodifiableMap 保序；补齐 LLMIntentClassifier 全部系统管控枚举黑名单并修正 Prompt 拼写。
+- [ ] **[多租户个人投递看板服务 (app/oc)] `app/src/main/java/com/git/hui/jobclaw/oc/service/UserJobApplicationService.java`**（关联第 12 篇）
+  - 现状：用户在投递看板修改 nextActionTime 或执行 removeApplication 软删除记录时，scheduleRemindIfPossible 直接新建 UUID 提醒作业注册进 JobRunr，未根据旧 entity.getRemindTaskId() 注销已排期的旧提醒任务，改期或删除后仍会触发过期提醒。
+  - 目标：在重设 nextActionTime 或软删除投递记录前，若存在未执行的旧 remindTaskId，先调用调度器与任务仓储取消并清理旧排期任务，再注册新提醒作业。
+- [ ] **[二元驼峰分词器与岗位匹配度诊断工具 (plugins/job-library + agents/job-match-agent)] `plugins/job-library/src/main/java/com/git/hui/jobclaw/plugins/jobs/CjkBigramAnalyzer.java; agents/job-match-agent/src/main/java/com/git/hui/jobclaw/agents/match/JobMatchTools.java`**（关联第 12 篇）
+  - 现状：① CjkBigramAnalyzer 未保留词内点号（Next.js/Node.js 被切开）且未在数字与大写字母边界（如 LangGraph4J）拆分独立子词；② JobMatchTools.buildResumeOptimizationTips 工具提示仍写着“耗时从 X ms 降至 Y ms”，未与提示词的 [实测 P95]/[实测 QPS] 方括号占位符统一，且缺少对空指标画像输出新增具体数值的后置校验。
+  - 目标：扩展技术词分词规则支持受控词内点号与字母数字边界子词展开；统一工具侧方括号占位符文案，并在候选人无量化指标输入时对模型输出的新增具体百分比/QPS 数字增加占位符校验提醒。
+- [ ] **[core/guardrails] `core/src/main/java/com/git/hui/jobclaw/core/guardrails/InputGuardrailAdvisor.java`**（关联第 14 篇）
+  - 现状：INJECTION_PATTERNS 仅做静态正则匹配而未前置执行 Unicode NFKC 归一化与零宽隐形字符剥离；同时 OutputGuardrailAdvisor 未将用户在当轮 UserMessage 中主动粘贴的个人主页 URL 纳入可信复述白名单。
+  - 目标：在注入检测前增加 NFKC 标准化与零宽字符清洗，并在输入护栏阶段提取用户原始输入自带的合法 URL 写入当轮可信复述白名单防止复述误拦。
+- [ ] **[app/agents.checkpoint] `app/src/main/java/com/git/hui/jobclaw/agents/checkpoint/JpaCheckpointSaver.java`**（关联第 15 篇）
+  - 现状：JpaCheckpointSaver.put 通过 findMaxSeqNoByThreadId(threadId) + 1L 生成序号，而 langgraph_checkpoint 仅建有普通索引 idx_lg_cp_thread_seq(thread_id, released, seq_no)，极端并发恢复或重试写入同一 thread_id 时缺少数据库级唯一序号防重约束。
+  - 目标：通过 Liquibase 为 langgraph_checkpoint 增加 uk_lg_cp_thread_seq(thread_id, seq_no) 唯一索引，并在 JpaCheckpointSaver.put 中捕获唯一键冲突做轻量序号重试。
+- [ ] **[app/user] `app/src/main/resources/db/changelog/update_schema_250822.sql`**（关联第 15 篇）
+  - 现状：update_schema_250822.sql 中 user_interest 仅对 user_id 建有普通索引 ix_user_id，未加单租户唯一约束，且增量订阅扫描缺少 (push_enabled, last_pushed_oc_id) 联合索引。
+  - 目标：在 Liquibase 中幂等去重存量记录后，为 user_interest 补齐 uk_user_interest_user(user_id) 唯一约束与 idx_interest_push_cursor(push_enabled, last_pushed_oc_id) 联合索引。
+- [ ] **[app/oc.mcp.token] `app/src/main/java/com/git/hui/jobclaw/oc/mcp/token/McpApiTokenService.java`**（关联第 15 篇）
+  - 现状：mcp_api_token 表仅建有 uk_mcp_token_sha256 唯一索引，按用户名下有效状态倒序查询令牌列表缺少复合索引；McpApiTokenService 分钟级频次限流仅依赖单机 Guava Cache，多实例水平扩展时计数未共享。
+  - 目标：为 mcp_api_token 补充 idx_mcp_token_user_state(user_id, state, create_time) 复合索引，并将令牌级每分钟限流计数委托给统一 RateLimiterSpi 以支持生产环境 Redis 共享限流。
+- [ ] **[oc-application-board] `app/src/main/java/com/git/hui/jobclaw/oc/service/UserJobApplicationService.java:68-218`**（关联第 16 篇）
+  - 现状：GET /api/user/applications 全量返回列表且 ApplicationItem 未回显 referralUsed；更新 nextActionTime 或软删除投递记录时未通过 remindTaskId 注销 TaskManager 中旧的定时提醒任务
+  - 目标：在 ApplicationItem 补齐 referralUsed 与时间戳字段回显，在更新提醒时间或软删除记录时同步注销旧 remindTaskId 定时任务
+- [ ] **[langgraph-hitl] `app/src/main/java/com/git/hui/jobclaw/agents/AgentExecutor.java:230-250, app/src/main/java/com/git/hui/jobclaw/web/controller/admin/AdminHitlReviewController.java:56-82`**（关联第 16 篇）
+  - 现状：AgentExecutor.rejectHitlReview 仅更新审批单状态并释放 Checkpoint，未同步将关联待处理草稿与采集任务置为驳回/终止态；GET /api/admin/hitl/pending 裸露 Entity 未聚合草稿预览明细
+  - 目标：封装 HitlReviewVo 附带关联草稿预览摘要，并在 rejectHitlReview 中同步更新关联 OcDraftEntity 与 GatherTaskEntity 终态
+- [ ] **[quota-monitor-ws] `app/src/main/java/com/git/hui/jobclaw/web/controller/front/UserQuotaController.java:37-42, app/src/main/java/com/git/hui/jobclaw/llm/service/LlmUsageService.java:78-115, channels/jobclaw-websocket/src/main/java/com/git/hui/jobclaw/channels/websocket/WsStompConfiguration.java:22-30`**（关联第 16 篇）
+  - 现状：GET /api/user/quota/ledger 未支持 phase 阶段筛选且裸露 Entity；LlmUsageService 查无记录抛 NoSuchElementException 被转为 500；WsStompConfiguration 的 SimpleBroker 未配置服务端 TaskScheduler 心跳与前端 10s 心跳配对
+  - 目标：为配额流水分页接口增加可选 phase 参数与 VO 封装；LlmUsageService 未命中记录统一抛 StatusEnum.RECORDS_NOT_EXISTS(100404001)；为 STOMP SimpleBroker 配置 TaskScheduler 与 [10000, 10000] 双向心跳
+- [ ] **[core/utils & core/extraction] `core/src/main/java/com/git/hui/jobclaw/core/utils/json/JsonUtil.java`**（关联第 17 篇）
+  - 现状：Spring Boot 4.0.5 与 Spring AI 2.0.0-M4 已运行于 Jackson 3（tools.jackson.databind.*），但 core 模块的 JsonUtil、StructuredBatchExtractor 及部分管理端服务仍直接依赖 Jackson 2（com.fasterxml.jackson.databind.ObjectMapper），存在双套映射器配置重复维护风险。
+  - 目标：将 core 与 app 内部通用 JSON 工具及结构化批次抽取器统一收敛迁移至 Jackson 3 的 tools.jackson.databind.json.JsonMapper，仅在微信 XML 解析与第三方旧版 IM SDK 适配子工程内部保留受控私有的 Jackson 2 依赖。
+- [ ] **[core/agent/memory/episodic] `core/src/main/java/com/git/hui/jobclaw/core/agent/memory/episodic/FileSystemEpisodicMemory.java`**（关联第 18 篇）
+  - 现状：FileSystemEpisodicMemory#computeRelevance 对 30 天以上的历史事实统一保持 1.0 权重不再随时间继续衰减，且关键词命中累加未按事实文本长度做归一化修正，长句事实容易获得虚高原始分。
+  - 目标：引入平滑半衰期指数时间衰减函数并对中文二元组及英文词元命中分做长度归一化（如 BM25 长度惩罚或 Dice 系数），提升长期记忆跨月演化场景下的排序区分度。
+- [ ] **[core/agent/react] `core/src/main/java/com/git/hui/jobclaw/core/agent/react/ReActAdvisor.java`**（关联第 18 篇）
+  - 现状：ReActAdvisor#executeTools 在模型单轮返回多个互不依赖的 ToolCall 时采用串行 for 循环逐个执行，且单个 ToolCallback#call 缺少独立超时保护，慢工具可能长时间占用 boundedElastic 线程。
+  - 目标：支持单轮多工具受控并发执行（传播 TransmittableThreadLocal 追踪与白名单上下文）并为单次工具调用增加可配置超时熔断兜底。
+- [ ] **[agents/job-match-agent + app/oc + app/gather (出站数字核验、看板孤儿任务清理与纯文本预分段)] `agents/job-match-agent/src/main/java/com/git/hui/jobclaw/agents/match/JobMatchTools.java, app/src/main/java/com/git/hui/jobclaw/oc/service/UserJobApplicationService.java, app/src/main/java/com/git/hui/jobclaw/gather/service/GatherSourceRecords.java`**（关联第 19 篇）
+  - 现状：JobMatchTools 虽通过符号化模板与系统提示词禁止编造压测数据，但 OutputGuardrailAdvisor 尚未对模型输出中的具体性能数字与用户原始简历材料做交叉核验；UserJobApplicationService 更新提醒时间或软删除看板卡片时未注销旧 remindTaskId 定时任务，且 GatherSourceRecords.text 对无表格的长篇多岗纯文本仅封装为单条记录导致超长时无法二分拆批。
+  - 目标：在出站护栏增加简历改写量化指标与候选人输入数字集合的交叉核验；在投递看板更新或删除提醒前调用任务调度器销毁旧提醒任务并补充唯一键并发冲突回退更新；在 GatherSourceRecords.text 中增加按标题与序号段落预切分策略，使超长纯文本多岗公告也能进入二分拆批恢复。
+- [ ] **[app/user/quota (多模型倍率折算与 VIP 周期包到期管理)] `app/src/main/java/com/git/hui/jobclaw/user/service/JpaQuotaManager.java`**（关联第 20 篇）
+  - 现状：JpaQuotaManager.settle 按 actualInputTokens + actualOutputTokens 一比一等权扣减，未乘算不同推理模型的输入输出单价倍率；且 user_quota_account 的 vip_package_tokens 未维护周期包到期清零时间字段。
+  - 目标：在 settle 核销时结合 ModelConfig 的输入输出百万 Token 单价折算标准计费点，并在 user_quota_account 中补充 vip_expire_time 字段对齐会员有效期惰性清零。
+- [ ] **[app/llm & core/monitor (千万级监控预聚合表与全线程池 TTL 装饰)] `app/src/main/java/com/git/hui/jobclaw/llm/dao/repository/LlmInvocationRepository.java`**（关联第 20 篇）
+  - 现状：LlmInvocationRepository.aggregateOverview 已将 COUNT/SUM 下推至数据库投影查询消除 JVM 内存 OOM，但查询未带时间范围过滤参数且无按日预聚合汇总表；此外仅装饰了 Reactor boundedElastic 与 AsyncUtil 静态池，Spring 默认 @Async TaskExecutor 与 JobRunr 工作线程尚未统一配置 TTL TaskDecorator。
+  - 目标：为监控统计接口增加起止时间区间索引过滤与 llm_daily_usage_stats 日度预聚合表，并通过全局 TaskDecorator 将 Spring @Async 与后台任务线程池统一纳入 TtlExecutors 包装。
+
+## 其他补充升级项
+
+- [ ] **[agents/identity-collector-agent] `agents/identity-collector-agent/src/main/java/com/git/hui/jobclaw/agents/identity/user/UserIdentityManager.java`**（关联第 11 篇）
+  - 现状：UserIdentityManager.saveIdentity、UserAgentSoulManager.saveSoul 与 UserAgentInfoManager.saveInfo 仍直接调用无锁 Files.writeString(..., CREATE, TRUNCATE_EXISTING)，且路径拼接未经过 ToolAccessPolicy.resolveTenantPath 校验（Guava Striped.lock(128) + ATOMIC_MOVE 目前仅落地在 FileSystemChatMemoryRepository）。
+  - 目标：在 core 模块下沉共享的用户文件级 Striped.lock(128) + 同目录 .tmp.{UUID} 临时文件 ATOMIC_MOVE 原子写工具类，并在三层画像读写入口统一接入 ToolAccessPolicy.resolveTenantPath 物理路径核验。
+- [ ] **[agents/identity-collector-agent] `agents/identity-collector-agent/src/main/java/com/git/hui/jobclaw/agents/identity/soul/UserAgentSoulCollector.java`**（关联第 11 篇）
+  - 现状：UserAgentSoulCollector 与 AiBasedIdentityCollector 的流式采集仅在 doOnNext 旁路累加 StringBuilder 检测 [SOUL_COLLECTION_COMPLETE] / [IDENTITY_COLLECTION_COMPLETE]，原始 chunk 未剥离内部完成标记便推向终端，且 UserAgentSoulCollector 在流末尾存在重复触发 completeCollection 的时间窗口。
+  - 目标：增加流式滑动尾部缓冲算子剥离 [..._COMPLETE] 协议标记后再向下游推送，并将 completeCollection 收敛至 doOnComplete + AtomicBoolean 单次 CAS 保护中执行。
+- [ ] **[core/providers] `core/src/main/java/com/git/hui/jobclaw/core/providers/TieredModelRouter.java`**（关联第 11 篇）
+  - 现状：MonitoredFailoverChatModel.streamFromIndex 的 onErrorResume 未区分首包到达前异常与中途断流，若主模型已吐出半截文本后断流，自动切换备用模型重头生成会导致前端气泡拼接重复半截内容；同时 ModelProviders.modelCache 为无界 ConcurrentHashMap。
+  - 目标：在流式容灾分支引入 AtomicBoolean tokenEmitted 标记，仅在首包发出前执行无感故障转移，已吐字后断流直接终止并触发配额释放；将 modelCache 升级为带 maximumSize 与 expireAfterAccess 的有界 Guava Cache。
+- [ ] **[agents/identity-collector-agent] `agents/identity-collector-agent/src/main/java/com/git/hui/jobclaw/agents/identity/user/collector/RuleBasedIdentityCollector.java`**（关联第 11 篇）
+  - 现状：RuleBasedIdentityCollector.processAnswer 在 8 道规则问卷答完执行 completeCollection 后未调用入参 completeCallback.run()，导致 UnifiedIdentityInitializer 当轮未自动推进至 INFO_GENERATION；且用户输入“跳过”时原样写入字面量“[跳过]”。
+  - 目标：优先拦截 isSkipMessage（跳过时不写入字面量并支持跳过剩余选填题），并在 completeCollection 末尾触发 completeCallback.run() 完成状态机闭环推进。
+- [ ] **[plugins/plan-notebook] `plugins/plan-notebook/src/main/java/com/git/hui/jobclaw/plugins/plannotebook/PlanHintReActMiddleware.java`**（关联第 11 篇）
+  - 现状：PlanHintReActMiddleware 单例 Bean 使用 TransmittableThreadLocal 缓存 userId，但 ReActAdvisor 流式续轮运行在未经 TtlExecutors 包装的 Reactor Schedulers.boundedElastic() 线程池上，多步工具调用时存在 ThreadLocal 丢失风险。
+  - 目标：对齐 QuotaGuardMiddleware 与 GenAiTracingMiddleware，改为按 chatId 索引的有界 Guava Cache（30 分钟过期）存取请求级用户标识。
+- [ ] **[core/agent/memory] `core/src/main/java/com/git/hui/jobclaw/core/agent/memory/SmartWindowChatMemory.java`**（关联第 11 篇）
+  - 现状：SmartWindowChatMemory.isNotShortMessage 未区分消息角色，直接过滤全部长度 <= 5 的消息（可能误删 4 字有效提示词如“美团后端”或简短模型回复）；且 SmartWindowChatMemory 与 ContextBudgetAdvisor 维护了两套不同系数的 Token 估算方法，ContextWindowProperties.episodicEnabled 代码默认值为 false。
+  - 目标：短消息过滤仅针对命中确认寒暄词表的 UserMessage 生效；在 core 层抽取统一 TokenEstimator；并在 application.yml 默认开启 agent.context.window.episodic-enabled=true。
+- [ ] **[core/agent/llm & core/tools] `core/src/main/java/com/git/hui/jobclaw/core/agent/llm/BizAgentLlmCaller.java`**（关联第 11 篇）
+  - 现状：BizAgentLlmCaller 中 SimpleLoggerAdvisor 默认 Order=0，排在 ContextBudgetAdvisor(10) 与 LuceneDynamicToolAdvisor(50) 外圈，打印的是裁剪前载荷；且动态工具裁剪仅作用于 iteration=0，indexedSignatures 集合无淘汰上限。
+  - 目标：将 SimpleLoggerAdvisor 显式调整至 Order=90（位于工具裁剪之后、ReActAdvisor 之前），并为 indexedSignatures 增加容量上限与多步复合任务按需唤醒工具能力。
+- [ ] **[gather（后台采集HTTP抓取收口）] `app/src/main/java/com/git/hui/jobclaw/gather/service/OfferGatherService.java`**（关联第 13 篇）
+  - 现状：gatherByHttpUrl（第 281 行）与 GatherAiAgent.CrawlerTools.crawlerHttpTable（第 323 行）仍直接调用 Hutool HttpRequest.get / HttpUtil.get 拉取网页，尚未统一接入 plugins/playwright 的 UrlSafetyValidator 与有界浏览器上下文池，存在 SSRF 绕过及单页动态校招官网正文漏抓风险。
+  - 目标：将后台 HTTP_URL 采集与模型回调抓取工具统一收口至受 UrlSafetyValidator 双层校验保护的受控抓取服务，静态页经网段审查拉取，动态渲染页切换至有界无痕浏览器上下文池并复用 [CRAWL_DEGRADED] 结构化降级契约。
+- [ ] **[agents/hitl（飞书交互卡片审批适配器）] `app/src/main/java/com/git/hui/jobclaw/agents/AgentExecutor.java`**（关联第 13 篇）
+  - 现状：createPendingHitlReview（第 298 行）在生成 PENDING 待审单后已通过 eventPublisher.publishEvent(entity) 广播 DraftHitlReviewEntity 事件，但仓库尚未实现订阅该事件推送飞书交互式审批卡片的通知监听器与卡片回调验签接口，当前仅支持后台 /api/admin/hitl 页面审批。
+  - 目标：新增飞书 HITL 审批卡片事件监听器与回调验签控制器，订阅 DraftHitlReviewEntity 事件向值班群推送含置信度、拦截原因与草稿预览的交互卡片，回调验签后调用 approveHitlReview / rejectHitlReview 唤醒状态图并刷新卡片状态。
+- [ ] **[agents/checkpoint（Checkpoint序号并发安全与单条异常隔离）] `app/src/main/java/com/git/hui/jobclaw/agents/checkpoint/JpaCheckpointSaver.java`**（关联第 13 篇）
+  - 现状：put 方法（第 82、96 行）通过 findMaxSeqNoByThreadId(threadId) + 1L 生成 seq_no，未对 (thread_id, seq_no) 建立唯一约束或行级并发保护；同时 OfferGatherService 调用 requireComplete() 遇单条异常记录会整批回滚，未将失败单条自动拆单转入 HITL 队列。
+  - 目标：在 langgraph_checkpoint 表新增 (thread_id, seq_no) 联合唯一约束并配合冲突重试分配序号；在 OfferGatherService 中支持多条批次有效草稿先落盘，将单条提取失败的 sourceId 自动生成低置信度待审工单送入 HITL 人工复核。
+- [ ] **[plugins/playwright（DNS重绑定固定映射与浏览器自愈）] `plugins/playwright/src/main/java/com/git/hui/jobclaw/plugins/playwright/UrlSafetyValidator.java`**（关联第 13 篇）
+  - 现状：validate 方法在导航前与 context.route('**/*') 钩子中执行应用层 DNS 全网卡解析校验，极端 0 秒 TTL DNS Rebinding 场景下浏览器内核二次解析仍存在极窄时间窗差异，且长稳运行下 Chromium 进程异常断连缺乏周期健康自愈探针。
+  - 目标：为 Chromium 启动参数配置 HostResolver 映射或受控出口代理以绑定已通过字节审查的公网 IP 消除二次解析时间窗，并在 BrowserContextPool 中补充连续断连计数与异常浏览器进程自动重建探针。

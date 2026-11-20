@@ -57,10 +57,10 @@ public enum PresetAgentIntro implements BizAgent.AgentIntro {
             """, "智能职位推荐助手，根据用户的个人偏好和求职需求,从职位库中智能检索并推荐最匹配的岗位", ""),
 
     /**
-     * JOB_MATCH: 人岗匹配评分与差距诊断
+     * JOB_MATCH: 岗位匹配度诊断与简历差距分析
      */
     JOB_MATCH("JobMatchAgent",
-            "人岗多维匹配评分与简历差距诊断助手",
+            "岗位匹配度诊断与简历差距分析助手",
             "评估个人画像与目标岗位的匹配度并给出补强方案",
             "/match"),
 
@@ -69,7 +69,7 @@ public enum PresetAgentIntro implements BizAgent.AgentIntro {
      */
     MOCK_INTERVIEW("MockInterviewAgent",
             "绑定目标岗位的状态化模拟面试追问官（VIP专享）",
-            "围绕目标岗位要求与个人经历开展分阶段深挖追问与面评",
+            "围绕目标岗位要求与个人经历开展八股问答、项目深挖、场景设计与综合复盘",
             "/interview"),
 
     /**
@@ -126,7 +126,7 @@ public enum PresetAgentIntro implements BizAgent.AgentIntro {
 
                     2. API Key 管理
                         - 为用户级别的模型提供商添加/更新 API Key
-                        - 支持的提供商: deepseek(DeepSeek)、silicon(硅基流动)、ali(阿里)、openai、doubao(豆包) 等
+                        - 支持的协议与提供商: OpenAI 兼容（如 DeepSeek、硅基流动）、Gemini、Anthropic 等
 
                     3. 偏好查询
                         - 查看当前用户的完整偏好配置

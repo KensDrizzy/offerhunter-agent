@@ -9,9 +9,9 @@ import org.springframework.ai.chat.model.ChatResponse;
 import java.util.List;
 
 /**
- * ReAct 推理循环的中间件接口
+ * Agent Loop 中间件接口
  * <p>
- * 在 ReAct 循环的各个阶段提供拦截点，用于：
+ * 在 Agent Loop 的各个阶段提供拦截点，用于：
  * - 日志记录 / 审计追踪
  * - 工具调用审批 / 权限控制
  * - 推理过程监控 / 限流
@@ -26,7 +26,7 @@ import java.util.List;
 public interface ReActMiddleware {
 
     /**
-     * 在 ReAct 循环开始前设置请求上下文。
+     * 在 Agent Loop 开始前设置请求上下文。
      * <p>
      * 由 ReActAdvisor 在 runReactLoop 之前调用，
      * 中间件可在此提取 userId、conversationId 等信息并缓存到内部字段，

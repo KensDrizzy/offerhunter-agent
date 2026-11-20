@@ -1,8 +1,11 @@
 "use client";
 
+import { useConfigLoader } from "@/hooks/useConfigLoader";
+import { QueryFeedback } from "@/components/ui/query-feedback";
 import { Suspense, useState, useCallback, useEffect } from "react";
 import { useLoginModal } from "@/hooks/useLoginModal";
-import { Bell, User, ChevronDown } from "lucide-react";
+import Link from "next/link";
+import { User, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PiLogo } from "@/components/brand/PiLogo";
 import {
@@ -26,6 +29,7 @@ import { getConfigValue } from "@/lib/config";
 import { getWxSseUrl, postWxCallback, GlobalConfigItemValue, getUserDetail, devWxLogin } from "@/lib/api";
 import { useSSE } from "@/hooks/useSSE";
 import { FloatingChatButton } from "@/components/chat/FloatingChatButton";
+import { SiteFooter } from "./SiteFooter";
 
 const adminDomains = [
   { label: "Agent作业台", href: "/admin/progress", paths: ["/admin/progress"] },
@@ -84,6 +88,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const { loginOpen, setLoginOpen } = useLoginModal();
+  const [qrError, setQrError] = useState<string>("");
+  const [qrAttempt, setQrAttempt] = useState<number>(0);
   const [qr, setQr] = useState("");
   const [code, setCode] = useState("");
   const [session, setSession] = useState("");
@@ -100,8 +106,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     setLocalHost(
       ["localhost", "127.0.0.1", "::1"].includes(window.location.hostname)
     );
-    getConfigValue("site", "env").then(setEnv);
   }, []);
+
+  const loginConfig = useConfigLoader(() => getConfigValue("site", "env").then(setEnv));
 
   const isDevEnv = env.some(
     (item) => String(item.value).toLowerCase() === "dev"
@@ -109,12 +116,13 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const localLoginEnabled = mounted && (localHost || isDevEnv);
 
   useEffect(() => {
-    if (loginOpen && !localLoginEnabled) {
-      setSseUrl(getWxSseUrl());
+    setQr(""); setCode(""); setQrError("");
+    if (loginOpen && !localLoginEnabled && !loginConfig.loading && !loginConfig.error) {
+      setSseUrl(`${getWxSseUrl()}?retry=${qrAttempt}`);
     } else {
       setSseUrl("");
     }
-  }, [loginOpen, localLoginEnabled]);
+  }, [loginOpen, localLoginEnabled, loginConfig.loading, loginConfig.error, qrAttempt]);
 
   const handleSSE = useCallback(
     (type: string, payload: string) => {
@@ -172,7 +180,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     [setUserInfo]
   );
 
-  useSSE(sseUrl, handleSSE);
+  // AIDEV-NOTE: AI-GENERATED 扫码连接失败不再永久停留加载态。
+  const handleQrError = useCallback(() => setQrError("扫码登录连接失败"), []);
+  useSSE(sseUrl, handleSSE, handleQrError);
 
   const handleWxLogin = async (type: "user" | "admin", code: String) => {
     const content = type === "user" ? "login" : "admin";
@@ -186,7 +196,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     } catch (err) {
       toast({
         title: "登录提醒",
-        description: "登录失败，请刷新页面再重新登录吧",
+        description: "登录失败，请刷新后重试",
         variant: "destructive",
       });
     } finally {
@@ -264,12 +274,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   }, [userInfo, setUserInfo]);
 
   return (
-    <div className="min-h-screen bg-[#f7f8fa] flex flex-col">
+    <div className={`min-h-screen flex flex-col ${pathname?.startsWith("/admin") ? "bg-[#f7f8fa]" : "public-site"}`}>
       {/* 顶部导航栏 */}
-      <header className="bg-white/95 backdrop-blur-xl border-b border-slate-200/80 fixed top-0 left-0 right-0 z-30">
-        <div className="px-4 sm:px-8">
-          <div className="flex justify-between items-center h-16">
-            <div className="flex min-w-0 items-center gap-4 sm:gap-8">
+      <header className="fixed top-0 left-0 right-0 z-30 border-b border-slate-200/75 bg-white/85 backdrop-blur-xl supports-[backdrop-filter]:bg-white/75">
+        <div className={pathname?.startsWith("/admin") ? "px-4 sm:px-8" : "mx-auto w-full max-w-7xl px-4 sm:px-8"}>
+          <div className="flex h-16 items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2.5 sm:gap-8">
               <div className="flex shrink-0 items-center">
                 {pathname?.startsWith("/admin") ? (
                   <div className="h-16 flex items-center justify-center font-bold text-xl tracking-wide mb-0 select-none">
@@ -282,9 +292,15 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                     </a>
                   </div>
                 ) : (
-                  <a href="/" className="transition-opacity hover:opacity-80">
-                    <PiLogo />
-                  </a>
+                  <Link
+                    href="/"
+                    className="inline-flex items-center rounded-lg transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+                  >
+                    <PiLogo
+                      markClassName="h-8 w-8 sm:h-9 sm:w-9 shadow-sm shadow-blue-600/15 rounded-full"
+                      wordmarkClassName="hidden sm:inline whitespace-nowrap text-[21px] font-bold tracking-tight bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent"
+                    />
+                  </Link>
                 )}
               </div>
               {pathname?.startsWith("/admin") ? (
@@ -292,54 +308,48 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                   <AdminDomainNav pathname={pathname} />
                 </Suspense>
               ) : (
-                <nav className="flex items-center gap-4 text-sm sm:gap-7">
-                  <a
-                    href="/"
-                    className={`${
-                      pathname === "/"
-                        ? "text-blue-600 font-medium"
-                        : "text-gray-700"
-                    } hover:text-blue-600`}
-                  >
-                    校招
-                  </a>
-                  <a
-                    href="/internship"
-                    className={`${
-                      pathname === "/internship"
-                        ? "text-blue-600 font-medium"
-                        : "text-gray-700"
-                    } hover:text-blue-600`}
-                  >
-                    实习
-                  </a>
-                  <a
-                    href="/internal"
-                    className={`${
-                      pathname === "/internal"
-                        ? "text-blue-600 font-medium"
-                        : "text-gray-700"
-                    } hover:text-blue-600`}
-                  >
-                    内推广场
-                  </a>
+                <nav
+                  aria-label="主导航"
+                  className="flex min-w-0 items-center gap-0.5 whitespace-nowrap rounded-full border border-slate-200/75 bg-slate-100/75 p-1 sm:gap-1"
+                >
+                  {[
+                    { href: "/", label: "找岗位", active: pathname === "/" || pathname === "/internship" || pathname === "/job" },
+                    { href: "/internal", label: "内推广场", active: pathname === "/internal" },
+                    { href: "/career", label: "求职工作台", active: pathname === "/career" },
+                  ].map(item => (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      aria-current={item.active ? "page" : undefined}
+                      className={`rounded-full px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-4 sm:text-[13px] ${
+                        item.active
+                          ? "bg-white text-blue-700 shadow-[0_1px_2px_rgba(15,23,42,0.06)] ring-1 ring-slate-900/5"
+                          : "text-slate-600 hover:text-slate-950"
+                      }`}
+                    >
+                      {item.label}
+                    </Link>
+                  ))}
                 </nav>
               )}
             </div>
-            <div className="ml-3 flex shrink-0 items-center gap-3">
-              {!pathname?.startsWith("/admin") && <span className="hidden text-xs text-slate-400 lg:block">让每一步求职更清晰</span>}
+            <div className="ml-2 flex shrink-0 items-center gap-3">
               {userInfo ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <span className="flex items-center cursor-pointer rounded-full border border-slate-200 p-1">
+                    <button
+                      type="button"
+                      aria-label="账户菜单"
+                      className="flex cursor-pointer items-center gap-1 rounded-full border border-slate-200/90 bg-white p-1 pr-1.5 shadow-xs transition-colors hover:border-slate-300 sm:pr-2.5"
+                    >
                       <img
                         src={userInfo.avatar}
                         alt="avatar"
-                        className="w-8 h-8 rounded-full cursor-pointer"
+                        className="h-7 w-7 rounded-full object-cover sm:h-8 sm:w-8"
                         title={userInfo.nickname || `用户${userInfo.userId}`}
                       />
-                      <ChevronDown className="w-4 h-4 ml-1 text-gray-500" />
-                    </span>
+                      <ChevronDown className="hidden h-3.5 w-3.5 text-slate-500 sm:block" />
+                    </button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     <div className="px-3 py-2">
@@ -364,6 +374,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                     >
                       个人信息
                     </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => router.push("/career?view=applications")}>投递看板</DropdownMenuItem>
                     {userInfo.role === 3 && (
                       <DropdownMenuItem onClick={() => router.push("/admin")}>
                         管理后台
@@ -377,20 +388,21 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 mounted && (
                   <Dialog open={loginOpen} onOpenChange={setLoginOpen}>
                     <DialogTrigger asChild>
-                      <Button variant="outline" size="sm">
-                        <User className="h-4 w-4 mr-1" />
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-9 rounded-full border-slate-200/90 bg-white px-3.5 text-xs font-medium text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-blue-200 hover:bg-blue-50/50 hover:text-blue-700 sm:px-4 sm:text-[13px]"
+                      >
+                        <User className="hidden h-3.5 w-3.5 sm:block" />
                         登录
                       </Button>
                     </DialogTrigger>
-                    <DialogContent>
+                    <DialogContent aria-describedby={undefined}>
                       <DialogHeader>
                         <DialogTitle>{localLoginEnabled ? "本地登录" : "扫码登录"}</DialogTitle>
                       </DialogHeader>
                       {localLoginEnabled ? (
                         <div className="flex flex-col gap-4">
-                          <div className="text-gray-600 text-sm">
-                            当前为本地开发环境，可直接选择登录身份。
-                          </div>
                           <div className="flex gap-4">
                             <Button
                               onClick={() => handleDevLogin("user")}
@@ -407,10 +419,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                             </Button>
                           </div>
                         </div>
-                      ) : qr ? (
+                      ) : loginConfig.loading || loginConfig.error ? <QueryFeedback {...loginConfig} />
+                      : qrError ? <QueryFeedback error={qrError} onRetry={() => setQrAttempt(value => value + 1)} />
+                      : qr ? (
                         <div className="flex flex-col items-center">
                           <div className="text-gray text-sm py-1">
-                            关注下方二维码，在对话框中输入验证码，既可以实现自动登录哦~
+                            微信扫码关注后，发送下方验证码
                           </div>
                           <img
                             className="pt-2"
@@ -441,7 +455,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                           )}
                         </div>
                       ) : (
-                        <div>微信登录二维码渲染中，请稍后...</div>
+                        <div>二维码加载中…</div>
                       )}
                     </DialogContent>
                   </Dialog>
@@ -455,15 +469,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       {/* 正文内容 */}
       <main className="flex-grow pt-16">{children}</main>
 
-      {!pathname?.startsWith("/admin") && (
-        <footer className="border-t border-slate-200/70 py-7 mt-auto">
-          <div className="px-4 sm:px-8">
-            <div className="flex items-center justify-center text-center">
-              <p className="text-sm text-gray-500">© {new Date().getFullYear()} 求职派 - 专注于校园招聘信息</p>
-            </div>
-          </div>
-        </footer>
-      )}
+      {!pathname?.startsWith("/admin") && <SiteFooter />}
 
       {/* 悬浮对话按钮 */}
       <FloatingChatButton />

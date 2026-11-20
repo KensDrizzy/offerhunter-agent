@@ -1,6 +1,9 @@
 "use client";
 
-import { OPEN_JOB_ASSISTANT_EVENT } from "@/lib/chat-events";
+import { OPEN_JOB_ASSISTANT_EVENT, type AssistantTask } from "@/lib/chat-events";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { careerError } from "@/lib/career";
 import { useEffect, useState } from "react";
 import { useLoginUser } from "@/hooks/useLoginUser";
 import { useLoginModal } from "@/hooks/useLoginModal";
@@ -11,20 +14,27 @@ import { ChatInput } from "./ChatInput";
 const QUICK_AGENTS = [
   { id: "default", label: "通用问答", icon: "💬", adminOnly: false },
   { id: "JobRecommendAgent", label: "岗位推荐", icon: "🎯", adminOnly: false },
+  { id: "JobMatchAgent", label: "岗位匹配", icon: "◎", adminOnly: false },
+  { id: "MockInterviewAgent", label: "模拟面试 · VIP", icon: "🎙", adminOnly: false },
   { id: "JobFetchAgent", label: "岗位采集", icon: "🕷️", adminOnly: true },
   { id: "preferenceAgent", label: "偏好设置", icon: "⚙️", adminOnly: false },
 ];
 
 interface ChatDialogProps {
   onClose: () => void;
+  task: AssistantTask | null;
+  onTaskHandled: () => void;
 }
 
-export function ChatDialog({ onClose }: ChatDialogProps) {
+export function ChatDialog({ onClose, task, onTaskHandled }: ChatDialogProps) {
   const { userInfo } = useLoginUser();
   const { setLoginOpen } = useLoginModal();
   const { connected, connectionState, currentAgent, waiting, messages, connect, disconnect, sendMessage, clearMessages } =
     useWebSocket(userInfo?.userId);
-  const [minimized, setMinimized] = useState(false);
+  const [minimized, setMinimized] = useState<boolean>(false);
+  const [taskContext, setTaskContext] = useState<string>("");
+  const [taskError, setTaskError] = useState<string | null>(null);
+  useEffect(() => { setTaskContext(""); setTaskError(null); setMinimized(false); }, [task]);
 
   useEffect(() => {
     const restore = () => setMinimized(false);
@@ -58,12 +68,24 @@ export function ChatDialog({ onClose }: ChatDialogProps) {
   };
 
   const switchAgent = (agentId: string) => {
-    if (!connected) return;
-    sendMessage(`/agent ${agentId}`);
+    if (!connected || waiting) return;
+    try { sendMessage(`/agent ${agentId}`); onTaskHandled(); }
+    catch (cause) { setTaskError(careerError(cause)); }
   };
 
   const isAdmin = userInfo?.role === 3;
-  const visibleAgents = QUICK_AGENTS.filter((a) => !a.adminOnly || isAdmin);
+  const canInterview = userInfo?.role === 2 || isAdmin;
+  const visibleAgents = QUICK_AGENTS.filter((a) => (!a.adminOnly || isAdmin) && (a.id !== "MockInterviewAgent" || canInterview));
+  // AIDEV-NOTE: AI-GENERATED 仅点击开始才发送带岗位 ID 的命令，重连和重渲染不重复启动。
+  const startTask = () => {
+    if (!task || !connected || waiting || (task.mode === "interview" && !canInterview)) return;
+    setTaskError(null);
+    try {
+      const context = taskContext.trim();
+      sendMessage(`/${task.mode} ${task.job.id}${context ? ` ${context}` : ""}`);
+      onTaskHandled();
+    } catch (cause) { setTaskError(careerError(cause)); }
+  };
   const agentLabel = visibleAgents.find((a) => a.id === currentAgent)?.label || currentAgent;
   const statusLabel = !userInfo ? "请先登录" : ({
     disconnected: "未连接", connecting: "连接中…", connected: "已连接",
@@ -107,15 +129,28 @@ export function ChatDialog({ onClose }: ChatDialogProps) {
       <div role="status" className="px-4 py-2 text-xs text-slate-600 bg-slate-50 flex items-center justify-between gap-2">
         <span>{statusLabel}</span>
         {(!userInfo || connectionState === "auth-error") && (
-          <button onClick={() => setLoginOpen(true)} className="text-blue-600 font-medium">登录后开始对话</button>
+          <button onClick={() => setLoginOpen(true)} className="text-blue-600 font-medium">登录</button>
         )}
       </div>
+
+      {task && <section aria-label="求职任务准备" className="shrink-0 border-b border-blue-100 bg-blue-50/60 px-4 py-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0"><p className="text-sm font-semibold text-blue-900">{task.mode === "match" ? "岗位匹配" : "模拟面试"} · {task.job.companyName}</p><p className="mt-1 line-clamp-2 break-words text-xs text-slate-600">{task.job.position}</p></div>
+          <button aria-label="取消当前求职任务" onClick={onTaskHandled} className="text-slate-500">✕</button>
+        </div>
+        {task.mode === "interview" && !canInterview ? <div className="mt-3 space-y-2"><p className="text-xs leading-5 text-slate-600">模拟面试需 VIP 权限</p><Button asChild size="sm"><Link href="/user?tab=vip" onClick={onClose}>查看会员权益</Link></Button></div> : <>
+          <label htmlFor="career-context" className="mt-3 block text-xs text-slate-600">{task.mode === "match" ? "补充经历或简历摘要（选填）" : "希望重点练习的内容（选填）"}</label>
+          <textarea id="career-context" value={taskContext} onChange={e => setTaskContext(e.target.value)} maxLength={4000} rows={2} className="mt-1 w-full resize-none rounded-lg border border-blue-100 bg-white p-2 text-sm" placeholder="留空则结合已有个人画像开始" />
+          <Button size="sm" className="mt-2" disabled={!connected || waiting} onClick={startTask}>{waiting ? "请等待当前任务结束" : !connected ? "等待连接…" : task.mode === "match" ? "开始匹配" : "开始面试"}</Button>
+        </>}
+      </section>}
+      {taskError && <p role="alert" className="px-4 py-2 text-xs text-red-600">{taskError}</p>}
 
       {/* Messages */}
       <div className="flex-1 overflow-hidden">
         <ChatMessageList messages={messages} />
       </div>
-      {waiting && <p role="status" className="px-4 py-2 text-xs text-slate-500">正在思考，请稍候…</p>}
+      {waiting && <p role="status" className="px-4 py-2 text-xs text-slate-500">处理中…</p>}
 
       {/* Agent Tags */}
       <div className="border-t border-slate-100 px-3 py-2 flex flex-wrap gap-1.5">
@@ -123,7 +158,8 @@ export function ChatDialog({ onClose }: ChatDialogProps) {
           <button
             key={agent.id}
             onClick={() => switchAgent(agent.id)}
-            disabled={!connected}
+            disabled={!connected || waiting}
+            aria-pressed={currentAgent === agent.id}
             className={`shrink-0 px-2.5 py-1 rounded-full text-xs font-medium transition-colors disabled:opacity-50 ${
               currentAgent === agent.id
                 ? "bg-blue-100 text-blue-700 ring-1 ring-blue-300"
@@ -139,8 +175,8 @@ export function ChatDialog({ onClose }: ChatDialogProps) {
       {/* Input */}
       <ChatInput
         onSend={handleSend}
-        disabled={!connected}
-        placeholder={!userInfo ? "请先登录后再发送消息" : connected ? "输入消息，Enter 发送，Shift+Enter 换行" : "连接恢复后即可发送消息"}
+        disabled={!connected || waiting || Boolean(task)}
+        placeholder={!userInfo ? "登录后发送消息" : connected ? "输入消息…" : "连接恢复后即可发送消息"}
         onClear={clearMessages}
       />
     </div>

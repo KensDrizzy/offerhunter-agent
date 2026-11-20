@@ -6,7 +6,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * 输入与输出双层安全护栏自动装配配置
+ * 输入与输出双层安全围栏自动装配配置
  */
 @Configuration
 @EnableConfigurationProperties(GuardrailProperties.class)

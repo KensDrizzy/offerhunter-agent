@@ -22,6 +22,7 @@ public interface IJobApplicationService {
     ) {
     }
 
+    /** stage 为 null 时保留已有阶段，新记录默认为 SAVED；其他可选字段为 null 时不覆盖。 */
     ApplicationItem upsertApplication(
             Long userId,
             Long ocId,

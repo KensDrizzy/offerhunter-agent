@@ -17,14 +17,14 @@ IM 渠道层
 
 核心思路：
 
-- `channels/`：把微信、钉钉、飞书等入口统一成 `ChannelReceiveMessage`。
-- `core/`：提供 Agent/Channel 抽象、事件总线、对话管理、路由、会话绑定、意图识别、模型选择、记忆和任务能力。
-- `agents/`：承载可插拔业务 Agent，例如身份采集、岗位抓取、岗位推荐。
-- `providers/`：隔离 DeepSeek、OpenAI 兼容、阿里、Anthropic 等模型接入。
-- `plugins/`：提供 Playwright、职位库检索等工具能力。
-- `app/`：组装所有模块，并保留 Web 管理、职位库、草稿、用户、支付、MCP Server 等应用域。
+- `channels/`：把微信 ClawBot、钉钉、飞书、WebSocket 等入口统一成 `ChannelReceiveMessage`，并在基类做 `msgId` 幂等去重。
+- `core/`：多 Agent Harness，提供事件总线、消息路由、两级意图识别、会话 Agent 绑定、Agent Loop、Context Engineering（六层预算对齐与 Prefix Cache）、双层安全围栏、两级模型路由与故障切换、Token 额度守卫、OpenTelemetry GenAI 可观测与任务调度能力。
+- `agents/`：承载 5 个可插拔业务 Agent：身份采集、岗位抓取、岗位推荐、岗位匹配度诊断、VIP 状态化模拟面试（八股问答 / 项目深挖 / 场景设计 / 综合复盘）。
+- `providers/`：按 OpenAI 兼容、Gemini、Anthropic 三类兼容协议隔离模型接入，各为独立子模块。
+- `plugins/`：提供 Playwright 浏览器（SSRF 拦截 + 并发池）、Apache Lucene 混合职位库检索（CJK 二元分词保留 `C++` / `C#` / `.NET` + HNSW + RRF + 重排）、PlanNotebook 等工具能力。
+- `app/`：Spring Boot 主应用，组装所有模块，并保留 Web 管理后台、职位库、草稿、LangGraph4J 状态图与 Checkpoint 持久化、微信支付与 TCC 三阶段（预占 / 结算 / 释放）Token 额度账务、MCP Server 与 Client 主体配置等应用域。
 
-更完整的当前架构说明见 [求职派 OpenClaw 式多租户运行时架构总览](docs/03、架构篇/01-✅求职派OpenClaw式多租户运行时架构总览.md)。
+更完整的架构说明见 [求职派是什么](docs/01、开篇词/01-求职派是什么.md) 与 [求职派整体设计方案](docs/03、大厂篇/09-求职派整体设计方案.md)。
 
 ## 技术栈
 
@@ -42,14 +42,14 @@ IM 渠道层
 
 ```text
 JobClaw/
-├── app/                     # Spring Boot 主应用，组装所有模块
-├── core/                    # Agent Runtime 核心抽象、路由、事件、模型、记忆
-├── channels/                # 微信、钉钉、飞书等消息入口
-├── providers/               # 大模型 Provider 接入
-├── plugins/                 # 工具插件
-├── agents/                  # 业务 Agent
+├── app/                     # Spring Boot 主应用，组装所有模块，承载管理后台、数据流水线、支付与 MCP 主体
+├── core/                    # 多 Agent Harness（抽象、路由、事件、Agent Loop、Context Engineering、安全围栏、配额守卫）
+├── channels/                # 微信 ClawBot、钉钉、飞书、WebSocket 消息入口
+├── providers/               # OpenAI 兼容 / Gemini / Anthropic 三类兼容协议接入
+├── plugins/                 # Playwright、Apache Lucene 混合职位检索、PlanNotebook 工具插件
+├── agents/                  # 身份采集、岗位抓取、岗位推荐、岗位匹配度诊断、VIP 模拟面试业务 Agent
 ├── ui-react/                # Next.js 前端
-└── docs/                    # 项目文档与语雀导出资料
+└── docs/                    # 项目文档与专栏资料
 ```
 
 ## 后端启动
@@ -126,11 +126,14 @@ pnpm run deploy
 - `/agents`：查看可用 Agent
 - `/current`：查看当前会话绑定的 Agent
 - `/agent <agentId>`：切换 Agent
+- `/match <ocId>`：针对指定岗位执行岗位匹配度诊断
+- `/interview <ocId>`：开启 VIP 四阶段状态化模拟面试（八股问答 / 项目深挖 / 场景设计 / 综合复盘）
+- `/model`：查看或切换当前用户的默认模型
 - `/reset`：重置会话
 
 ## 文档
 
+- [求职派是什么](docs/01、开篇词/01-求职派是什么.md)
 - [快速启动指南](docs/getting-started.md)
-- [OpenClaw 式多租户运行时架构总览](docs/03、架构篇/01-✅求职派OpenClaw式多租户运行时架构总览.md)
-- [基于 MySQL 8 与 Liquibase 的本地一键启动及多环境联调手册](docs/02、工程篇/02-✅基于MySQL-8与Liquibase的本地一键启动及多环境联调手册.md)
-- [V3 商业化升级与教程重构蓝图](docs/JobClaw-V3商业化升级与教程重构蓝图.md)
+- [本地部署求职派](docs/02、工程篇/06-本地部署求职派.md)
+- [求职派整体设计方案](docs/03、大厂篇/09-求职派整体设计方案.md)

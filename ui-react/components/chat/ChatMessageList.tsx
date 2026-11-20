@@ -26,7 +26,7 @@ export function ChatMessageList({ messages }: ChatMessageListProps) {
         <div className="h-full flex flex-col items-center justify-center text-gray-400">
           <div className="text-4xl mb-4">💬</div>
           <p className="text-sm">有什么可以帮你的？</p>
-          <p className="text-xs mt-1">试试问我关于求职的问题</p>
+
         </div>
       ) : (
         messages.map((msg) => (

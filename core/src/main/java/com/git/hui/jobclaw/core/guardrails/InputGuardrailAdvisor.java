@@ -25,7 +25,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 前置输入安全护栏 Advisor：
+ * 前置输入安全围栏 Advisor：
  * 1. 用户级滑动窗口限流（RateLimiterSpi）
  * 2. 高危直接/间接提示词注入特征识别与阻断
  * 3. 外部不可信文本（附件、外部抓取 JD 等）包裹 {@code <untrusted_content>} XML 边界标签并注入隔离指令
@@ -154,7 +154,7 @@ public class InputGuardrailAdvisor implements CallAdvisor, StreamAdvisor {
         for (Pattern pattern : INJECTION_PATTERNS) {
             if (pattern.matcher(text).find()) {
                 log.warn("[InputGuardrail] Prompt injection blocked by pattern={}", pattern.pattern());
-                throw new BizException(StatusEnum.FORBID_ERROR_MIXED, "检测到恶意提示词注入风险，请求已被安全护栏拦截");
+                throw new BizException(StatusEnum.FORBID_ERROR_MIXED, "检测到恶意提示词注入风险，请求已被安全围栏拦截");
             }
         }
     }

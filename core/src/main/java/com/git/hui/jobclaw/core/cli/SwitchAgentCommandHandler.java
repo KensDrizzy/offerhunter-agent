@@ -56,7 +56,8 @@ public class SwitchAgentCommandHandler implements SystemCommandHandler {
             if (agent.permission().enabled(getUserRole(conversationInfo.jobClawUserId()))) {
                 sessionBinder.bind(conversationInfo.jobClawUserId(), conversationInfo.conversationId(), targetAgentId.get());
                 var agentIntro = agent.getAgentIntro();
-                String text = "已为您切换到 " + agentIntro.getAgentId() + "\n\n将为您提供以下支持:\n" + agentIntro.getDescription();
+                // AIDEV-NOTE: AI-GENERATED 切换只确认结果；保留前端识别会话所用的响应前缀。
+                String text = "已为您切换到 " + agentIntro.getAgentId();
                 return process.apply(text);
             }
             return process.apply("当前 Agent「" + agent.getAgentIntro().getAgentId() + "」需要更高账号权限（如 VIP 会员或管理员），暂无法切换。\n\n"

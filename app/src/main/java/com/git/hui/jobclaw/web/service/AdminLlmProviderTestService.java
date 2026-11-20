@@ -35,6 +35,7 @@ import java.util.Map;
 public class AdminLlmProviderTestService {
     private static final String DEFAULT_COMPLETIONS_PATH = "/v1/chat/completions";
     private static final String DEFAULT_ANTHROPIC_MESSAGES_PATH = "/v1/messages";
+    private static final String DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com";
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(4);
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(8);
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
@@ -51,20 +52,20 @@ public class AdminLlmProviderTestService {
 
         AdminLlmProviderTestVo vo = baseResult(provider, apiStyle, modelName, started);
         if (!isSupportedApiStyle(apiStyle)) {
-            vo.setMessage("连接失败：测试连接只支持 OpenAI 兼容和 Anthropic。");
+            vo.setMessage("仅支持测试 OpenAI 兼容、Gemini 和 Anthropic 接口。");
             return vo;
         }
 
         if (!StringUtils.hasText(apiKey)) {
-            vo.setMessage("连接失败：API Key 为空，请检查 API Key。");
+            vo.setMessage("请填写 API Key。");
             return vo;
         }
-        if (!StringUtils.hasText(config.getBaseUrl())) {
-            vo.setMessage("连接失败：Base URL 为空，请检查 Base URL。");
+        if (!"gemini".equals(apiStyle) && !StringUtils.hasText(config.getBaseUrl())) {
+            vo.setMessage("请填写 Base URL。");
             return vo;
         }
         if (!StringUtils.hasText(modelName)) {
-            vo.setMessage("连接失败：模型名为空，请先配置一个可用模型。");
+            vo.setMessage("请配置测试模型。");
             return vo;
         }
 
@@ -96,13 +97,14 @@ public class AdminLlmProviderTestService {
     }
 
     private boolean isSupportedApiStyle(String apiStyle) {
-        return "openai".equals(apiStyle) || "anthropic".equals(apiStyle);
+        return "openai".equals(apiStyle) || "gemini".equals(apiStyle) || "anthropic".equals(apiStyle);
     }
 
     private HttpRequest buildRequest(String apiStyle, AdminLlmProviderVo.ProviderConfigVo config, String apiKey, String modelName)
             throws JsonProcessingException {
-        String path = resolveCompletionsPath(apiStyle, config.getCompletionsPath());
-        HttpRequest.Builder builder = HttpRequest.newBuilder(buildEndpoint(config.getBaseUrl(), path))
+        String baseUrl = StringUtils.hasText(config.getBaseUrl()) ? config.getBaseUrl() : DEFAULT_GEMINI_BASE_URL;
+        String path = resolveCompletionsPath(apiStyle, config.getCompletionsPath(), modelName);
+        HttpRequest.Builder builder = HttpRequest.newBuilder(buildEndpoint(baseUrl, path))
                 .timeout(REQUEST_TIMEOUT)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(buildBody(apiStyle, modelName), StandardCharsets.UTF_8));
@@ -110,6 +112,8 @@ public class AdminLlmProviderTestService {
         if ("anthropic".equals(apiStyle)) {
             builder.header("x-api-key", apiKey)
                     .header("anthropic-version", "2023-06-01");
+        } else if ("gemini".equals(apiStyle)) {
+            builder.header("x-goog-api-key", apiKey);
         } else {
             builder.header("Authorization", "Bearer " + apiKey);
         }
@@ -118,6 +122,11 @@ public class AdminLlmProviderTestService {
 
     private String buildBody(String apiStyle, String modelName) throws JsonProcessingException {
         Map<String, Object> body = new LinkedHashMap<>();
+        if ("gemini".equals(apiStyle)) {
+            body.put("contents", List.of(Map.of("role", "user", "parts", List.of(Map.of("text", "ping")))));
+            body.put("generationConfig", Map.of("maxOutputTokens", 1));
+            return objectMapper.writeValueAsString(body);
+        }
         body.put("model", modelName);
         body.put("max_tokens", 1);
         body.put("messages", List.of(Map.of("role", "user", "content", "ping")));
@@ -139,11 +148,21 @@ public class AdminLlmProviderTestService {
         return URI.create(normalizedBaseUrl + normalizedPath);
     }
 
-    private String resolveCompletionsPath(String apiStyle, String completionsPath) {
-        if (StringUtils.hasText(completionsPath)) {
-            return completionsPath.trim();
+    private String resolveCompletionsPath(String apiStyle, String completionsPath, String modelName) {
+        String trimmed = trim(completionsPath);
+        if ("anthropic".equals(apiStyle)) {
+            if (!StringUtils.hasText(trimmed) || DEFAULT_COMPLETIONS_PATH.equals(trimmed)) {
+                return DEFAULT_ANTHROPIC_MESSAGES_PATH;
+            }
+            return trimmed;
         }
-        return "anthropic".equals(apiStyle) ? DEFAULT_ANTHROPIC_MESSAGES_PATH : DEFAULT_COMPLETIONS_PATH;
+        if ("gemini".equals(apiStyle)) {
+            if (!StringUtils.hasText(trimmed) || DEFAULT_COMPLETIONS_PATH.equals(trimmed)) {
+                return "/v1beta/models/" + modelName + ":generateContent";
+            }
+            return trimmed.replace("{model}", modelName);
+        }
+        return StringUtils.hasText(trimmed) ? trimmed : DEFAULT_COMPLETIONS_PATH;
     }
 
     private void applyHttpResult(AdminLlmProviderTestVo vo, HttpResponse<String> response) {
@@ -151,7 +170,7 @@ public class AdminLlmProviderTestService {
         if (statusCode >= 200 && statusCode < 300) {
             vo.setSuccess(true);
             vo.setStatus("success");
-            vo.setMessage("连接成功：API Key、Base URL 和模型配置可用。");
+            vo.setMessage("连接成功");
             return;
         }
 
@@ -175,65 +194,65 @@ public class AdminLlmProviderTestService {
         return (System.nanoTime() - started) / 1_000_000;
     }
 
-    // AIDEV-NOTE: AI-GENERATED test hint mapping
+    // AIDEV-NOTE: AI-GENERATED 保留错误原因与处置方式，限流不代表鉴权通过。
     private TestHint friendlyHint(Exception e) {
         String text = collectExceptionText(e).toLowerCase();
         if (e instanceof InterruptedException) {
             Thread.currentThread().interrupt();
-            return error("连接失败：测试请求被中断，请稍后重试。");
+            return error("测试已中断，请重试。");
         }
         if (e instanceof IllegalArgumentException) {
-            return error("连接失败：Base URL 格式不正确，请检查协议和域名。");
+            return error("Base URL 格式错误，请检查协议和域名。");
         }
         if (e instanceof IOException && (e instanceof HttpTimeoutException || hasCause(e, HttpTimeoutException.class)
                 || hasCause(e, ConnectException.class))) {
-            return error("连接失败：Base URL 无法访问或响应超时，请检查域名、协议和网络连通性。");
+            return error("连接失败或超时，请检查 Base URL 和网络。");
         }
         if (text.contains("401") || text.contains("unauthorized") || text.contains("authentication")
                 || text.contains("invalid api key") || text.contains("api key is invalid")
                 || text.contains("incorrect api key")) {
-            return error("连接失败：API Key 无效或没有该模型权限，请检查 API Key。");
+            return error("API Key 无效或无模型权限。");
         }
         if (text.contains("403") || text.contains("forbidden") || text.contains("permission")) {
-            return error("连接失败：API Key 权限不足或账号不可用，请检查 API Key 权限。");
+            return error("API Key 权限不足或账号不可用。");
         }
         if (text.contains("429") || text.contains("rate limit") || text.contains("too many requests")
                 || text.contains("访问量过大") || text.contains("限流")) {
-            return warning("已连到供应商，但模型当前限流或繁忙。API Key 和 Base URL 已通过基础连通性验证，请稍后重试或换一个模型测试。");
+            return warning("模型限流或繁忙，请稍后重试。");
         }
         if (text.contains("404") || text.contains("not found") || text.contains("no static resource")) {
-            return error("连接失败：Base URL、接口路径或模型名不正确，请检查 Base URL 和模型名。");
+            return error("请检查 Base URL、接口路径和模型名。");
         }
         if (text.contains("unknownhost") || text.contains("connection refused") || text.contains("connect timed out")
                 || text.contains("read timed out") || text.contains("timeout") || text.contains("sslhandshake")
                 || hasCause(e, UnknownHostException.class) || hasCause(e, SocketTimeoutException.class)) {
-            return error("连接失败：Base URL 无法访问，请检查域名、协议和网络连通性。");
+            return error("Base URL 无法访问，请检查地址和网络。");
         }
         if (text.contains("model")) {
-            return error("连接失败：模型名不可用或没有权限，请检查模型配置。");
+            return error("模型不可用或无权限，请检查模型配置。");
         }
-        return error("连接失败：供应商返回异常，请检查 API Key、Base URL 和模型名。");
+        return error("供应商响应异常，请检查连接配置。");
     }
 
     private TestHint friendlyHttpHint(int statusCode, String body) {
         String responseBody = trimBody(body);
         if (statusCode == 401) {
-            return error("连接失败：供应商返回 401，API Key 无效或没有该模型权限，请检查 API Key。");
+            return error("401：API Key 无效或无模型权限。");
         }
         if (statusCode == 403) {
-            return error("连接失败：供应商返回 403，API Key 权限不足或账号不可用，请检查 API Key 权限。");
+            return error("403：API Key 权限不足或账号不可用。");
         }
         if (statusCode == 404) {
-            return error("连接失败：供应商返回 404，Base URL、接口路径或模型名不正确，请检查 Base URL 和模型名。");
+            return error("404：请检查 Base URL、接口路径和模型名。");
         }
         if (statusCode == 429) {
-            return warning("已连到供应商，但供应商返回 429，当前模型限流或繁忙。API Key 和 Base URL 已通过基础连通性验证，请稍后重试或换一个模型测试。");
+            return warning("429：模型限流或繁忙，请稍后重试。");
         }
         if (statusCode >= 400 && statusCode < 500) {
             return error("连接失败：供应商返回 " + statusCode + "，请检查 API Key、Base URL 和模型名。" + responseBody);
         }
         if (statusCode >= 500) {
-            return warning("已连到供应商，但供应商返回 " + statusCode + "。Base URL 可访问，请稍后重试或换一个模型测试。" + responseBody);
+            return warning("已连到供应商，但供应商返回 " + statusCode + "，请稍后重试。" + responseBody);
         }
         return error("连接失败：供应商返回异常状态 " + statusCode + "。" + responseBody);
     }

@@ -1,5 +1,7 @@
 "use client"
 
+import { QueryFeedback } from "@/components/ui/query-feedback";
+import { useConfigLoader } from "@/hooks/useConfigLoader";
 import Link from "next/link"
 import { useEffect, useState } from "react"
 import { useSearchParams } from "next/navigation"
@@ -274,10 +276,10 @@ export default function SourceTasksPage() {
   const [taskTypeOptions, setTaskTypeOptions] = useState<GlobalConfigItemValue[]>([])
   const { toast } = useToast()
 
-  useEffect(() => {
-    getConfigValue("gather", "GatherTargetTypeEnum").then(setTaskTypeOptions)
+  const configState = useConfigLoader(() => Promise.all([
+    getConfigValue("gather", "GatherTargetTypeEnum").then(setTaskTypeOptions),
     getConfigValue("gather", "GatherTaskStateEnum").then(setTaskStateOptions)
-  }, [])
+  ]))
 
   useEffect(() => {
     setQuery((current) => ({
@@ -344,6 +346,8 @@ export default function SourceTasksPage() {
       setReRunLoadingId(null)
     }
   }
+
+  if (configState.loading || configState.error) return <QueryFeedback {...configState} />;
 
   return (
     <div className="min-h-screen bg-surface-muted">

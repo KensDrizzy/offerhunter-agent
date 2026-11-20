@@ -1,7 +1,9 @@
+import { QueryFeedback } from "@/components/ui/query-feedback";
 import { useState, useEffect } from "react";
+import { ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Dialog,
@@ -20,12 +22,12 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import {
   ChannelConfig,
-  fetchDingTalkList,
+  fetchDingTalkBindingInfo,
   fetchDingTalkBind,
-  fetchFeiShuList,
+  fetchFeiShuBindingInfo,
   fetchFeiShuBind,
   fetchWeChatBindQrCode,
-  fetchWeChatList,
+  fetchWeChatBindingInfo,
   WeChatAccount,
   getUserDetail,
   updateUserDetail,
@@ -43,12 +45,16 @@ interface UserInfo {
 export default function ChannelSection() {
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState("dingtalk");
-  
   const [dingtalkList, setDingtalkList] = useState<ChannelConfig[]>([]);
   const [feishuList, setFeishuList] = useState<ChannelConfig[]>([]);
   const [wechatList, setWechatList] = useState<WeChatAccount[]>([]);
+  const [wechatEnabled, setWechatEnabled] = useState<boolean>(false);
+  const [wechatLoading, setWechatLoading] = useState<boolean>(true);
+  const [wechatError, setWechatError] = useState<string | null>(null);
+  const [dingStatus, setDingStatus] = useState({ loading: true, enabled: false, error: "" });
+  const [feiStatus, setFeiStatus] = useState({ loading: true, enabled: false, error: "" });
+  const [userStatus, setUserStatus] = useState({ loading: true, error: "" });
   const [userInfo, setUserInfo] = useState<UserInfo>({});
-  
   const [dingtalkForm, setDingtalkForm] = useState<ChannelConfig>({
     appId: "",
     appSecret: "",
@@ -72,7 +78,6 @@ export default function ChannelSection() {
   const [feishuOpenIdForm, setFeishuOpenIdForm] = useState({
     openId: "",
   });
-  
   const [dingtalkDialogOpen, setDingtalkDialogOpen] = useState(false);
   const [feishuDialogOpen, setFeishuDialogOpen] = useState(false);
   const [dingtalkUserBindDialogOpen, setDingtalkUserBindDialogOpen] = useState(false);
@@ -81,24 +86,43 @@ export default function ChannelSection() {
 
   useEffect(() => {
     loadChannelData();
+    loadWechatData();
   }, []);
 
-  const loadChannelData = async () => {
+  // AIDEV-NOTE: AI-GENERATED 微信查询独立反馈，失败不清空其他渠道数据。
+  const loadWechatData = async () => {
+    setWechatLoading(true);
+    setWechatError(null);
     try {
-      const [dingtalk, feishu, wechat, user] = await Promise.all([
-        fetchDingTalkList(),
-        fetchFeiShuList(),
-        fetchWeChatList(),
-        getUserDetail(),
-      ]);
-      setDingtalkList(dingtalk);
-      setFeishuList(feishu);
-      setWechatList(wechat);
-      setUserInfo(user || {});
-    } catch (error) {
-      console.error("加载渠道数据失败:", error);
+      const data = await fetchWeChatBindingInfo();
+      setWechatList(data.accounts);
+      setWechatEnabled(data.enabled);
+    } catch (error: unknown) {
+      setWechatEnabled(false);
+      setWechatError(error instanceof Error ? error.message : "加载微信账号失败");
+    } finally {
+      setWechatLoading(false);
     }
   };
+
+  // AIDEV-NOTE: AI-GENERATED 渠道独立加载，禁用与错误均不可提交绑定。
+  const loadBot = async (kind: "ding" | "fei") => {
+    const setStatus = kind === "ding" ? setDingStatus : setFeiStatus;
+    setStatus({ loading: true, enabled: false, error: "" });
+    try {
+      const data = await (kind === "ding" ? fetchDingTalkBindingInfo() : fetchFeiShuBindingInfo());
+      (kind === "ding" ? setDingtalkList : setFeishuList)(data.accounts);
+      setStatus({ loading: false, enabled: data.enabled, error: "" });
+    } catch (error: unknown) {
+      setStatus({ loading: false, enabled: false, error: error instanceof Error ? error.message : "加载渠道失败" });
+    }
+  };
+  const loadUser = async () => {
+    setUserStatus({ loading: true, error: "" });
+    try { setUserInfo(await getUserDetail()); setUserStatus({ loading: false, error: "" }); }
+    catch (error: unknown) { setUserStatus({ loading: false, error: error instanceof Error ? error.message : "加载账号失败" }); }
+  };
+  const loadChannelData = () => { void loadBot("ding"); void loadBot("fei"); void loadUser(); };
 
   const handleDingtalkBind = async () => {
     if (!dingtalkForm.appId || !dingtalkForm.appSecret) {
@@ -109,13 +133,11 @@ export default function ChannelSection() {
       });
       return;
     }
-    
     setLoading(true);
     try {
       await fetchDingTalkBind(dingtalkForm);
       toast({
-        title: editingDingtalkBot ? "更新成功" : "绑定成功",
-        description: editingDingtalkBot ? "钉钉机器人更新成功" : "钉钉机器人绑定成功",
+        title: editingDingtalkBot ? "钉钉机器人已更新" : "钉钉机器人已绑定",
       });
       await loadChannelData();
       setDingtalkDialogOpen(false);
@@ -141,13 +163,11 @@ export default function ChannelSection() {
       });
       return;
     }
-    
     setLoading(true);
     try {
       await fetchFeiShuBind(feishuForm);
       toast({
-        title: editingFeishuBot ? "更新成功" : "绑定成功",
-        description: editingFeishuBot ? "飞书机器人更新成功" : "飞书机器人绑定成功",
+        title: editingFeishuBot ? "飞书机器人已更新" : "飞书机器人已绑定",
       });
       await loadChannelData();
       setFeishuDialogOpen(false);
@@ -173,15 +193,13 @@ export default function ChannelSection() {
       });
       return;
     }
-    
     setLoading(true);
     try {
       await updateUserDetail({
         dingDingId: dingtalkOpenIdForm.openId
       });
       toast({
-        title: "绑定成功",
-        description: "钉钉 OpenID 绑定成功",
+        title: "钉钉 OpenID 已绑定",
       });
       setDingtalkUserBindDialogOpen(false);
       setDingtalkOpenIdForm({ openId: "" });
@@ -206,15 +224,13 @@ export default function ChannelSection() {
       });
       return;
     }
-    
     setLoading(true);
     try {
       await updateUserDetail({
         feiShuId: feishuOpenIdForm.openId
       });
       toast({
-        title: "绑定成功",
-        description: "飞书 OpenID 绑定成功",
+        title: "飞书 OpenID 已绑定",
       });
       setFeishuUserBindDialogOpen(false);
       setFeishuOpenIdForm({ openId: "" });
@@ -255,31 +271,27 @@ export default function ChannelSection() {
   return (
     <div className="max-w-4xl mx-auto">
       <div className="font-bold text-lg mb-6">渠道配置</div>
-      
+      {userStatus.error && <QueryFeedback error={userStatus.error} onRetry={loadUser} />}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList className="grid w-full grid-cols-3">
           <TabsTrigger value="dingtalk">钉钉机器人</TabsTrigger>
           <TabsTrigger value="feishu">飞书机器人</TabsTrigger>
           <TabsTrigger value="wechat">微信 ClawBot</TabsTrigger>
         </TabsList>
-        
         <TabsContent value="dingtalk" className="mt-6">
           <Card>
             <CardHeader>
               <CardTitle>钉钉机器人</CardTitle>
-              <CardDescription>
-                配置钉钉机器人，通过钉钉接收职位推送通知
-              </CardDescription>
             </CardHeader>
             <CardContent>
               <div className="space-y-4">
-                <div className="flex justify-between items-center">
+                <div className="flex flex-wrap justify-between items-center gap-3">
                   <span className="text-sm text-muted-foreground">
-                    已绑定机器人: {dingtalkList.length} 个
+                    {!dingStatus.loading && !dingStatus.error && dingStatus.enabled ? `已绑定 ${dingtalkList.length} 个机器人` : ""}
                   </span>
                   <Dialog open={dingtalkDialogOpen} onOpenChange={setDingtalkDialogOpen}>
                     <DialogTrigger asChild>
-                      <Button onClick={() => {
+                      <Button disabled={dingStatus.loading || !dingStatus.enabled || Boolean(dingStatus.error)} onClick={() => {
                         setDingtalkForm({
                           appId: "",
                           appSecret: "",
@@ -357,13 +369,12 @@ export default function ChannelSection() {
                     </DialogContent>
                   </Dialog>
                 </div>
-                
-                {dingtalkList.length > 0 ? (
+                {dingStatus.loading || dingStatus.error || !dingStatus.enabled ? <QueryFeedback loading={dingStatus.loading} error={dingStatus.error} onRetry={() => loadBot("ding")} empty="钉钉渠道未启用" /> : dingtalkList.length > 0 ? (
                   <div className="space-y-2">
                     {dingtalkList.map((item, index) => (
-                      <div 
+                      <button type="button" aria-label={`编辑${item.botName || item.appId || "机器人"}`}
                         key={index} 
-                        className="flex items-center justify-between p-3 border rounded-lg cursor-pointer hover:bg-muted/50 transition-colors"
+                        className="block w-full min-w-0 p-3 border rounded-lg text-left hover:bg-muted/50 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"
                         onClick={() => {
                           setDingtalkForm({
                             appId: item.appId || "",
@@ -377,18 +388,10 @@ export default function ChannelSection() {
                           setDingtalkDialogOpen(true);
                         }}
                       >
-                        <div>
-                          <div className="font-medium">{item.botName || item.appId}</div>
-                          <div className="text-sm text-muted-foreground">
-                            AppID: {item.appId} <br/> 模式: {item.mode} <br/> Scope: {item.scope}
-                          </div>
-                          {item.aiCardId && (
-                            <div className="text-sm text-muted-foreground">
-                              AI卡片ID: {item.aiCardId}
-                            </div>
-                          )}
-                        </div>
-                      </div>
+                        <span className="block truncate font-medium" title={item.botName || item.appId}>{item.botName || item.appId}</span>
+                        {item.botName && <span className="mt-1 block truncate text-sm text-muted-foreground" title={item.appId}>AppID: {item.appId}</span>}
+                        {item.state && <span className="mt-2 block text-xs text-muted-foreground">{item.state === "NORMAL" ? "正常" : "异常"}</span>}
+                      </button>
                     ))}
                   </div>
                 ) : (
@@ -396,23 +399,19 @@ export default function ChannelSection() {
                     暂无绑定的钉钉机器人
                   </div>
                 )}
-                
                 <div className="border-t pt-4 mt-4">
-                  <div className="flex justify-between items-center">
+                  <div className="flex flex-wrap justify-between items-center gap-3">
                     <div>
                       <div className="font-medium">绑定钉钉账号</div>
-                      <div className="text-sm text-muted-foreground">
-                        绑定您的钉钉账号，用于接收职位推送通知
-                      </div>
                       {userInfo.dingDingId && (
-                          <div className="text-sm text-green-600 mt-1">
+                          <div className="max-w-full break-all text-sm text-green-600 mt-1">
                             当前绑定: {userInfo.dingDingId}
                           </div>
                         )}
                       </div>
                       <Dialog open={dingtalkUserBindDialogOpen} onOpenChange={setDingtalkUserBindDialogOpen}>
                         <DialogTrigger asChild>
-                          <Button variant="outline">
+                          <Button variant="outline" disabled={dingStatus.loading || !dingStatus.enabled || userStatus.loading || Boolean(userStatus.error)}>
                             {userInfo.dingDingId ? "修改绑定" : "绑定账号"}
                         </Button>
                       </DialogTrigger>
@@ -429,9 +428,6 @@ export default function ChannelSection() {
                               placeholder="请输入您的钉钉 OpenID"
                               className="mt-1"
                             />
-                            <p className="text-xs text-muted-foreground mt-1">
-                              OpenID 是钉钉用户在企业内的唯一标识符
-                            </p>
                           </div>
                           <Button onClick={handleDingtalkUserBind} disabled={loading} className="w-full">
                             {loading ? "绑定中..." : "确认绑定"}
@@ -445,24 +441,20 @@ export default function ChannelSection() {
             </CardContent>
           </Card>
         </TabsContent>
-        
         <TabsContent value="feishu" className="mt-6">
           <Card>
             <CardHeader>
               <CardTitle>飞书机器人</CardTitle>
-              <CardDescription>
-                配置飞书机器人，通过飞书接收职位推送通知
-              </CardDescription>
             </CardHeader>
             <CardContent>
               <div className="space-y-4">
-                <div className="flex justify-between items-center">
+                <div className="flex flex-wrap justify-between items-center gap-3">
                   <span className="text-sm text-muted-foreground">
-                    已绑定机器人: {feishuList.length} 个
+                    {!feiStatus.loading && !feiStatus.error && feiStatus.enabled ? `已绑定 ${feishuList.length} 个机器人` : ""}
                   </span>
                   <Dialog open={feishuDialogOpen} onOpenChange={setFeishuDialogOpen}>
                     <DialogTrigger asChild>
-                      <Button onClick={() => {
+                      <Button disabled={feiStatus.loading || !feiStatus.enabled || Boolean(feiStatus.error)} onClick={() => {
                         setFeishuForm({
                           appId: "",
                           appSecret: "",
@@ -530,13 +522,12 @@ export default function ChannelSection() {
                     </DialogContent>
                   </Dialog>
                 </div>
-                
-                {feishuList.length > 0 ? (
+                {feiStatus.loading || feiStatus.error || !feiStatus.enabled ? <QueryFeedback loading={feiStatus.loading} error={feiStatus.error} onRetry={() => loadBot("fei")} empty="飞书渠道未启用" /> : feishuList.length > 0 ? (
                   <div className="space-y-2">
                     {feishuList.map((item, index) => (
-                      <div 
+                      <button type="button" aria-label={`编辑${item.botName || item.appId || "机器人"}`}
                         key={index} 
-                        className="flex items-center justify-between p-3 border rounded-lg cursor-pointer hover:bg-muted/50 transition-colors"
+                        className="block w-full min-w-0 p-3 border rounded-lg text-left hover:bg-muted/50 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"
                         onClick={() => {
                           setFeishuForm({
                             appId: item.appId || "",
@@ -549,15 +540,10 @@ export default function ChannelSection() {
                           setFeishuDialogOpen(true);
                         }}
                       >
-                        <div>
-                          <div className="font-medium">{item.botName || item.appId}</div>
-                          <div className="text-sm text-muted-foreground">
-                            AppID: {item.appId} 
-                            <br/> 模式: {item.mode}  
-                            <br/> Scope: {item.scope}
-                          </div>
-                        </div>
-                      </div>
+                        <span className="block truncate font-medium" title={item.botName || item.appId}>{item.botName || item.appId}</span>
+                        {item.botName && <span className="mt-1 block truncate text-sm text-muted-foreground" title={item.appId}>AppID: {item.appId}</span>}
+                        {item.state && <span className="mt-2 block text-xs text-muted-foreground">{item.state === "NORMAL" ? "正常" : "异常"}</span>}
+                      </button>
                     ))}
                   </div>
                 ) : (
@@ -565,23 +551,19 @@ export default function ChannelSection() {
                     暂无绑定的飞书机器人
                   </div>
                 )}
-                
                 <div className="border-t pt-4 mt-4">
-                  <div className="flex justify-between items-center">
+                  <div className="flex flex-wrap justify-between items-center gap-3">
                     <div>
                       <div className="font-medium">绑定飞书账号</div>
-                      <div className="text-sm text-muted-foreground">
-                        绑定您的飞书账号，用于接收职位推送通知
-                      </div>
                       {userInfo.feiShuId && (
-                          <div className="text-sm text-green-600 mt-1">
+                          <div className="max-w-full break-all text-sm text-green-600 mt-1">
                             当前绑定: {userInfo.feiShuId}
                           </div>
                         )}
                       </div>
                       <Dialog open={feishuUserBindDialogOpen} onOpenChange={setFeishuUserBindDialogOpen}>
                         <DialogTrigger asChild>
-                          <Button variant="outline">
+                          <Button variant="outline" disabled={feiStatus.loading || !feiStatus.enabled || userStatus.loading || Boolean(userStatus.error)}>
                             {userInfo.feiShuId ? "修改绑定" : "绑定账号"}
                         </Button>
                       </DialogTrigger>
@@ -598,9 +580,6 @@ export default function ChannelSection() {
                               placeholder="请输入您的飞书 OpenID"
                               className="mt-1"
                             />
-                            <p className="text-xs text-muted-foreground mt-1">
-                              OpenID 是飞书用户在应用内的唯一标识符
-                            </p>
                           </div>
                           <Button onClick={handleFeishuUserBind} disabled={loading} className="w-full">
                             {loading ? "绑定中..." : "确认绑定"}
@@ -614,30 +593,28 @@ export default function ChannelSection() {
             </CardContent>
           </Card>
         </TabsContent>
-        
         <TabsContent value="wechat" className="mt-6">
           <Card>
             <CardHeader>
               <CardTitle>微信 ClawBot</CardTitle>
-              <CardDescription>
-                绑定微信 ClawBot，通过微信接收职位推送通知
-              </CardDescription>
             </CardHeader>
             <CardContent>
               <div className="space-y-4">
-                <div className="flex justify-between items-center">
+                <div className="flex flex-wrap justify-between items-center gap-3">
                   <span className="text-sm text-muted-foreground">
-                    已绑定机器人: {wechatList.length} 个
+                    {!wechatLoading && !wechatError && wechatEnabled ? `已绑定 ${wechatList.length} 个机器人` : ""}
                   </span>
-                  <Button onClick={handleWechatBind} variant={wechatList.length > 0 ? "secondary" : "default"}>
-                    {wechatList.length > 0 ? "重新绑定" : "扫码绑定"}
+                  <Button disabled={wechatLoading || !wechatEnabled || Boolean(wechatError)} onClick={handleWechatBind} variant={wechatList.length > 0 ? "secondary" : "default"}>
+                    {wechatList.length > 0 ? "重新绑定" : "扫码绑定"}<ExternalLink className="ml-2 h-4 w-4" />
                   </Button>
                 </div>
-                
-                {wechatList.length > 0 ? (
+                {wechatLoading ? <div role="status" className="py-8 text-center text-muted-foreground">加载中…</div>
+                : wechatError ? <div role="alert" className="py-8 text-center text-red-600"><p>{wechatError}</p><Button variant="outline" className="mt-3" onClick={loadWechatData}>重试</Button></div>
+                : !wechatEnabled ? <div role="status" className="py-8 text-center text-muted-foreground">微信渠道未启用</div>
+                : wechatList.length > 0 ? (
                   <div className="space-y-2">
                     {wechatList.map((item, index) => (
-                      <div key={index} className="flex items-center justify-between p-3 border rounded-lg">
+                      <div key={index} className="flex min-w-0 items-center justify-between p-3 border rounded-lg [overflow-wrap:anywhere]">
                         <div>
                           <div className="font-medium">微信 ClawBot</div>
                           <div className="text-sm text-muted-foreground">
@@ -649,7 +626,7 @@ export default function ChannelSection() {
                   </div>
                 ) : (
                   <div className="text-center py-8 text-muted-foreground">
-                    点击"扫码绑定"按钮，将在新窗口打开绑定页面，请在打开的页面中完成微信绑定
+                    暂无绑定账号
                   </div>
                 )}
               </div>

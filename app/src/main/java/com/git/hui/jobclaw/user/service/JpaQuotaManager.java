@@ -225,7 +225,7 @@ public class JpaQuotaManager implements QuotaManager {
                     .setDeltaVip(0L)
                     .setDeltaAddon(0L)
                     .setStatus("RELEASED")
-                    .setRemark(safeStr(reason == null ? "异常冲正" : reason, 255))
+                    .setRemark(safeStr(reason == null ? "异常释放" : reason, 255))
                     .setCreateTime(now);
             try {
                 ledgerRepository.saveAndFlush(releaseLedger);

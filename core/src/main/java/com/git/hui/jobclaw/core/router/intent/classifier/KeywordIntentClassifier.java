@@ -44,6 +44,8 @@ public class KeywordIntentClassifier implements IntentClassifier {
                 new KeywordEntry("八股抽查", 0.9)
         ));
         map.put(PresetAgentIntro.JOB_MATCH, List.of(
+                new KeywordEntry("岗位匹配度诊断", 1.0),
+                new KeywordEntry("岗位匹配度", 1.0),
                 new KeywordEntry("人岗匹配", 1.0),
                 new KeywordEntry("匹配度", 1.0),
                 new KeywordEntry("差距诊断", 1.0),

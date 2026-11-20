@@ -6,12 +6,12 @@
 
 JobClaw（求职派）是一个面向求职场景的 OpenClaw 风格多 Agent 实战项目。不要把它理解成单一的“岗位采集系统”，它的核心是一个可替换、可扩展的多 Agent 运行时：
 
-- `channels/`：把微信、钉钉、飞书、WebSocket 等入口统一适配成内部消息模型。
-- `core/`：负责事件总线、消息路由、意图识别、会话 Agent 绑定、Agent 注册、模型解析、记忆和共享契约。
-- `agents/`：承载身份采集、岗位抓取、岗位推荐等业务 Agent。
-- `providers/`：隔离 DeepSeek、OpenAI 兼容、阿里、Anthropic 等模型接入。
-- `plugins/`：提供 Playwright 浏览器、职位库检索、计划笔记等工具能力。
-- `app/`：组装运行时，并保留 Web 管理后台、职位数据、草稿、用户、支付、MCP 服务端等应用域。
+- `channels/`：把微信、钉钉、飞书、WebSocket 等入口统一适配成内部消息模型，支持 `msgId` 幂等去重。
+- `core/`：多 Agent Harness，负责事件总线、消息路由、两级意图识别、会话 Agent 绑定、Agent Loop、Context Engineering（六层预算对齐与 Prefix Cache）、双层安全围栏、两级模型路由与故障切换、Token 额度守卫、OpenTelemetry GenAI 可观测与共享契约。
+- `agents/`：承载身份采集、岗位抓取、岗位推荐、岗位匹配度诊断、VIP 状态化模拟面试（八股问答 / 项目深挖 / 场景设计 / 综合复盘）等业务 Agent。
+- `providers/`：隔离 OpenAI 兼容、Gemini、Anthropic 三类兼容协议的模型接入（各为独立子模块）。
+- `plugins/`：提供 Playwright 浏览器（SSRF 拦截 + 并发池）、Apache Lucene 混合职位库检索（CJK 二元分词保留 `C++` / `C#` / `.NET` + HNSW + RRF + 重排）、PlanNotebook 等工具能力。
+- `app/`：Spring Boot 主应用，组装运行时并保留 Web 管理后台、职位数据、LangGraph4J 状态图与 Checkpoint 持久化、微信支付与 TCC 三阶段（预占 / 结算 / 释放）Token 额度账务、MCP Server 与 Client 主体配置等应用域。
 
 技术栈：Java 21、Spring Boot 4.0.5、Spring AI 2.0.0-M4、Spring Modulith、LangGraph4J、JPA/Hibernate、MySQL 8、Liquibase、React 19、Next.js 15、TailwindCSS、shadcn/ui。
 
@@ -88,18 +88,18 @@ cp .env.example .env
 - `workspace/users/{userId}/`：用户画像文档，例如 `soul.md`、`identity.md`、`info.md`。
 - `workspace/conversations/{userId}/`：会话历史 YAML。
 
-IM 聊天系统命令：`/help`、`/agents`、`/current`、`/agent <id>`、`/plan`、`/reset`。
+IM 聊天系统命令：`/help`、`/agents`、`/current`、`/agent <id>`、`/match <ocId>`、`/interview <ocId>`、`/plan`、`/model`、`/reset`。
 
 ## 模块边界
 
 ```text
 JobClaw/
 ├── app/              Spring Boot 主应用，组装所有模块
-├── core/             Agent/Channel 抽象、路由、事件、模型、记忆
+├── core/             多 Agent Harness（抽象、路由、事件、Agent Loop、Context Engineering、安全围栏、记忆、配额守卫）
 ├── channels/         微信、钉钉、飞书、WebSocket 等入口
-├── providers/        大模型 Provider 接入
-├── plugins/          工具插件
-├── agents/           业务 Agent
+├── providers/        OpenAI 兼容 / Gemini / Anthropic 三类协议接入
+├── plugins/          Playwright、Lucene 职位库检索、PlanNotebook 工具插件
+├── agents/           身份采集、岗位抓取、岗位推荐、岗位匹配度诊断、模拟面试业务 Agent
 ├── ui-react/         Next.js 前端
 └── docs/             项目文档与文章
 ```
@@ -207,6 +207,17 @@ IM Message
 - 样式使用 TailwindCSS 和 `cn()`，保持现有 shadcn/ui 风格。
 - 做 UI 改动时打开真实页面检查布局和交互，不要只看 TypeScript 编译结论。
 
+## 页面与用户文案精简规则
+
+- 适用于所有新增和修改的用户端页面、管理后台、弹窗、通知，以及后端返回给用户的文案。
+- 功能应通过布局、准确的名称、图标和明确的状态让用户理解。如果需要一大段介绍或操作教学才能使用，先改交互与命名，不靠增加说明文字补救。
+- 页面直接进入主要任务。默认不加宣传口号、功能介绍侧栏、步骤教学、重复副标题、实现原理和只读配置摘要；已有字段、按钮或状态能表达的信息不再另写一段。
+- 必须保留帮助用户作决定或恢复操作的信息：字段名称、选填与必填、格式及大小限制、权限条件、真实进度、错误原因与处理入口、删除后果、费用及有效期、必要的来源说明。
+- 图标采用一致且易辨认的语义。关键或有歧义的操作保留短文字；纯图标按钮提供 `aria-label`，必要时加简短 tooltip，不用常驻长文解释图标。选中、禁用、加载状态须清晰可见。
+- 提示只报告有效结果，不重复“成功 + 已成功”。空态用短状态和可用操作；失败不能伪装成空列表或成功。未实现的功能不放可点击的占位入口。
+- 可选能力区分“未启用”“已启用但暂无数据”和“加载失败”。查询接口在能力关闭时仍返回明确的结构化状态，不依赖缺失路由或首页 HTML 表示禁用；前端据此禁用相关操作，真实失败保留原因与重试入口。
+- 新增或清理页面后检查桌面与手机布局、键盘操作、长文本、空态、失败态和权限状态；删除说明后，确认用户仍能完成主要操作。前后端文案一起检查，不在后端重新拼回已删的介绍。
+
 ## 文档与文章工作流
 
 - 文章和教程工作以当前 Markdown 源文件为准，配合 Markdown Preview 或浏览器渲染结果检查，不要只在对话里生成一段“看起来完成”的文字。
@@ -221,7 +232,16 @@ IM Message
 - 写 JobClaw 到简历时，优先说明“用了什么技术栈、解决了什么问题、实现了什么业务、有哪些量化数据”。
 - 可保留对外可识别技术栈：Java 21、Spring Boot 4、Spring AI、LangGraph4J、Reactor、YAML、MySQL 8、WebSocket、Liquibase。
 - 最终简历文案避免暴露内部自定义类名；内部类名可以作为核验依据，但不要直接塞进面向招聘者的表达。
-- “智能上下文管理”“三级 LLM 调用链”“长对话摘要压缩”“身份文档注入”是 JobClaw 的有效亮点，包装时不要淹没在普通功能清单里。
+- “Context Engineering 与 Prefix Cache”“两级模型路由与故障切换”“长对话摘要压缩”“身份文档注入”“TCC 三阶段 Token 额度账务”“Apache Lucene 混合检索（BM25 + HNSW + RRF + 重排）”是 JobClaw 的有效亮点，包装时不要淹没在普通功能清单里。
+
+## 统一术语与业务规范（代码、注释与文档共用）
+
+- 统一使用 `Agent`、`Harness`、`Agent Loop`、`Context Engineering`、`Prefix Cache`、`Checkpoint`、`安全围栏`，避免混用“智能体”“运行时内核”“ReAct 循环”“Prefix Prompt Caching”“检查点”“安全护栏”。
+- `providers/` 固定为 `openai`（OpenAI 兼容）、`gemini`、`anthropic` 三个独立子模块；旧版 `providers/ali` 已下线。
+- Token 额度账务统一称 **TCC 三阶段（预占 / 结算 / 释放）**，不用“冲正”。
+- 岗位评估统一称 **岗位匹配度诊断**（关键词路由保留“人岗匹配”以兼容自然输入）。
+- VIP 模拟面试四阶段固定为：**八股问答 -> 项目深挖 -> 场景设计 -> 综合复盘**。
+- Lucene 分词器保留 `C++`、`C#`、`.NET` 带符号技术栈词项。
 
 ## 验证标准
 

@@ -35,6 +35,7 @@ public class UserIdentityExtractor {
     private static final Logger log = LoggerFactory.getLogger(UserIdentityExtractor.class);
 
     private static final int MAX_CONVERSATION_FOR_EXTRACTION = 50;
+    private static final int MAX_MESSAGE_CHARS = 4000;
     private final String promptTemplate;
 
     private final LlmCaller llmCaller;
@@ -128,8 +129,8 @@ public class UserIdentityExtractor {
                     String role = msg.getMessageType().getValue();
                     String text = msg.getText();
                     // Truncate very long messages
-                    if (text.length() > 300) {
-                        text = text.substring(0, 300) + "...";
+                    if (text.length() > MAX_MESSAGE_CHARS) {
+                        text = text.substring(0, MAX_MESSAGE_CHARS) + "...";
                     }
                     return role.toUpperCase() + ": " + text;
                 })
@@ -145,7 +146,7 @@ public class UserIdentityExtractor {
      */
     private String validateidentity(String identity, String jobClawUserId) {
         if (identity == null || identity.isBlank()) {
-            return "";
+            throw new IllegalArgumentException("用户画像提取结果为空");
         }
 
         // Trim whitespace
@@ -159,6 +160,11 @@ public class UserIdentityExtractor {
         if (identity.endsWith("```")) {
             // 移除尾行
             identity = identity.substring(0, identity.length() - 3);
+        }
+
+        // AIDEV-NOTE: AI-GENERATED 工具协议或非结构化输出不能落成画像，失败沿用原画像。
+        if (!identity.contains("## ") || identity.contains("DSML") || identity.contains("<tool_call")) {
+            throw new IllegalArgumentException("用户画像提取结果不是有效 Markdown 画像");
         }
 
         // Ensure it starts with # User identity Profile

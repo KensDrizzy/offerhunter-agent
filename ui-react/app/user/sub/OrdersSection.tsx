@@ -1,3 +1,4 @@
+import { QueryFeedback } from "@/components/ui/query-feedback";
 import {
   Table,
   TableBody,
@@ -11,6 +12,8 @@ import { Badge } from "@/components/ui/badge";
 
 interface OrdersSectionProps {
   loading: boolean;
+  error: string;
+  onRetry: () => void;
   rechargeList: any[];
   getVipLevelLabel: (level: number) => string | String;
   getPayStatusText: (status: number) => string | String;
@@ -24,7 +27,7 @@ interface OrdersSectionProps {
 }
 
 export default function OrdersSection({
-  loading,
+  loading, error, onRetry,
   rechargeList,
   getVipLevelLabel,
   getPayStatusText,
@@ -33,13 +36,7 @@ export default function OrdersSection({
   handleCouponSubmit,
 }: OrdersSectionProps) {
 
-  if (loading) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[300px] text-gray-400 text-lg">
-        加载中...
-      </div>
-    );
-  }
+  if (loading || error) return <QueryFeedback loading={loading} error={error} onRetry={onRetry} />;
 
   if (rechargeList?.length === 0) {
     return (

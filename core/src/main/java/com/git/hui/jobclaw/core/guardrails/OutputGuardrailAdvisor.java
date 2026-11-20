@@ -22,7 +22,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 后置输出安全护栏 Advisor（Order=80，紧邻 ReActAdvisor=100 外层）：
+ * 后置输出安全围栏 Advisor（Order=80，紧邻 ReActAdvisor=100 外层）：
  * 核验模型回复中的岗位投递 URL 是否存在于当轮 {@link GuardrailContext} 工具真实召回白名单中，
  * 自动拦截模型虚构死链，并脱敏误输出的密钥片段。
  */

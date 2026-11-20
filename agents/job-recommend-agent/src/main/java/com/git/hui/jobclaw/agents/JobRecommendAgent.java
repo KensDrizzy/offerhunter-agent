@@ -28,7 +28,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
- * 职位推荐业务智能体。
+ * 职位推荐业务 Agent。
  * 衔接 Lucene 9 混合检索工具，支持零命中自适应条件放宽二次改写与真实链接防幻觉约束。
  *
  * // AI-GENERATED AIDEV-NOTE: 对接混合检索工具，支持零命中放宽重写与防幻觉。

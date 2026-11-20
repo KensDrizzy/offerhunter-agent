@@ -1,4 +1,6 @@
 "use client";
+import { useConfigLoader } from "@/hooks/useConfigLoader";
+import { QueryFeedback } from "@/components/ui/query-feedback";
 import { useState, useEffect } from "react";
 import { useParams } from "next/navigation";
 import { toast } from "sonner";
@@ -45,16 +47,17 @@ export default function CouponDetailPage() {
     GlobalConfigItemValue[]
   >([]);
   const [vipOptions, setVipOptions] = useState<GlobalConfigItemValue[]>([]);
-  useEffect(() => {
-    getConfigValue("user", "UserRoleEnum").then(setRoleOptions);
-    getConfigValue("user", "RechargeStatusEnum").then(setRechargeStatusOptions);
-    getConfigValue("user", "RechargeLevelEnum").then(setVipOptions);
-  }, []);
+  const configState = useConfigLoader(() => Promise.all([
+      getConfigValue("user", "UserRoleEnum").then(setRoleOptions),
+      getConfigValue("user", "RechargeStatusEnum").then(setRechargeStatusOptions),
+      getConfigValue("user", "RechargeLevelEnum").then(setVipOptions)
+  ]));
 
   // 优惠券使用记录数据
   const [couponDetailList, setCouponDetailList] = useState<any[]>([]);
   // 加载状态
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string>("");
   // 分页状态
   const [pagination, setPagination] = useState({ page: 1, size: 10, total: 0 });
   // 提示框
@@ -72,6 +75,7 @@ export default function CouponDetailPage() {
   // 获取优惠券详情
   const fetchCouponDetailData = async () => {
     setLoading(true);
+    setLoadError("");
     try {
       // 调用API获取优惠券详情
       let cid = couponId;
@@ -90,7 +94,7 @@ export default function CouponDetailPage() {
         total: response.total,
       }));
     } catch (error) {
-      toast({ title: "获取优惠券详情失败", variant: "destructive" });
+      setLoadError(error instanceof Error ? error.message : "查询失败");
       console.error("Failed to fetch coupon detail:", error);
     } finally {
       setLoading(false);
@@ -109,6 +113,8 @@ export default function CouponDetailPage() {
   useEffect(() => {
     fetchCouponDetailData();
   }, [pagination.page, pagination.size]);
+
+  if (configState.loading || configState.error) return <QueryFeedback {...configState} />;
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -133,7 +139,8 @@ export default function CouponDetailPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {couponDetailList.map((item, index) => (
+                {(loading || loadError || !couponDetailList.length) && <TableRow><TableCell colSpan={11}><QueryFeedback loading={loading} error={loadError} onRetry={fetchCouponDetailData} empty="暂无使用记录" /></TableCell></TableRow>}
+                {!loading && !loadError && couponDetailList.map((item, index) => (
                   <TableRow key={index}>
                     <TableCell>{item.payId}</TableCell>
                     <TableCell>{item.tradeNo}</TableCell>
@@ -204,7 +211,7 @@ export default function CouponDetailPage() {
             </Table>
           </div>
 
-          {pagination.total > 0 && <div className="flex items-center justify-between gap-3 pt-4 text-sm text-slate-500">
+          {!loading && !loadError && pagination.total > 0 && <div className="flex items-center justify-between gap-3 pt-4 text-sm text-slate-500">
             <span>共 {pagination.total} 条使用记录</span><div className="flex items-center gap-3">
             <Button variant="outline" size="sm" disabled={pagination.page <= 1} onClick={() => handlePageChange(pagination.page - 1)}>上一页</Button>
             <span>{pagination.page} / {Math.max(1, Math.ceil(pagination.total / pagination.size))}</span>

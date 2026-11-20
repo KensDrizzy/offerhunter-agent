@@ -40,7 +40,7 @@ public class InMemoryQuotaManager implements QuotaManager {
         this.clock = Objects.requireNonNull(clock, "clock cannot be null");
     }
 
-    // AI-GENERATED AIDEV-NOTE: 账户级分段锁保障预占、结算、冲正与跨天重置的原子性及幂等性
+    // AI-GENERATED AIDEV-NOTE: 账户级分段锁保障预占、结算、释放与跨天重置的原子性及幂等性
     @Override
     public QuotaTicket reserve(QuotaReserveReq req) {
         if (req == null || req.invocationId() == null || req.invocationId().isBlank()) {
@@ -98,7 +98,7 @@ public class InMemoryQuotaManager implements QuotaManager {
         try {
             ReservationEntry current = reservations.get(invocationId);
             if (current == null || current.phase != Phase.RESERVED) {
-                // 已结算、已冲正或预占被拒，幂等直接返回
+                // 已结算、已释放或预占被拒，幂等直接返回
                 return;
             }
             ensureDailyResetLocked(account);

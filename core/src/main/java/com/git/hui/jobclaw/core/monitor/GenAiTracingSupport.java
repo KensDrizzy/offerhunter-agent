@@ -4,6 +4,7 @@ import com.alibaba.ttl.TransmittableThreadLocal;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.function.Supplier;
@@ -29,6 +30,8 @@ public class GenAiTracingSupport {
 
     private final ObservationRegistry observationRegistry;
 
+    // AIDEV-NOTE: AI-GENERATED 显式选择支持可选 Registry 的生产构造器。
+    @Autowired
     public GenAiTracingSupport(ObjectProvider<ObservationRegistry> registryProvider) {
         this.observationRegistry = registryProvider != null
                 ? registryProvider.getIfAvailable(() -> ObservationRegistry.NOOP)

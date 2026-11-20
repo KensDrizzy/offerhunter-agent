@@ -59,6 +59,29 @@ class HybridJobSearchEngineTest {
     }
 
     @Test
+    void cjkBigramAnalyzerPreservesSymbolicTechStacksAndSearchesDotNet() throws Exception {
+        try (CjkBigramAnalyzer analyzer = new CjkBigramAnalyzer()) {
+            List<String> tokens = analyzer.tokenize("techTags", "熟悉 C++、C#、.NET、ASP.NET 后端研发");
+            assertThat(tokens).contains("c++", "c#", ".net", "asp", "后端", "研发");
+        }
+
+        Date now = Date.from(Instant.now());
+        OcJobInfo dotNetJob = buildJob(501L, "微云智造", "私企", "上海", ".NET 后端研发工程师",
+                "C#,.NET,ASP.NET,C++", "25k-38k", 25, 38, "本科",
+                "负责工业物联网平台 .NET 与 C++ 高性能服务端研发", "https://jobs.weiyun.example/501", now);
+        OcJobInfo javaJob = buildJob(502L, "微云网络", "私企", "上海", "Java后端工程师",
+                "Java,Netty,Spring Boot", "25k-38k", 25, 38, "本科",
+                "负责网络通信框架研发", "https://jobs.weiyun.example/502", now);
+
+        try (HybridJobSearchEngine engine = new HybridJobSearchEngine(tempDir.resolve("idx-dotnet"))) {
+            engine.indexJobs(List.of(dotNetJob, javaJob));
+            HybridJobSearchEngine.SearchResult res = engine.search(
+                    JobSearchQuery.builder().techSkills(List.of(".NET", "C#")).locations(List.of("上海")).topN(5).build());
+            assertThat(res.jobs()).extracting(OcJobInfo::getId).containsExactly(501L);
+        }
+    }
+
+    @Test
     void enforcesHardStructuredFiltersIncludingIntPointSalaryRange() throws Exception {
         Date now = Date.from(Instant.now());
         OcJobInfo beijingHighPay = buildJob(101L, "中科星云", "国企", "北京市", "Java后端研发工程师",

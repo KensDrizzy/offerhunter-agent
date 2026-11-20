@@ -1,5 +1,7 @@
 "use client"
 
+import { useConfigLoader } from "@/hooks/useConfigLoader";
+import { QueryFeedback } from "@/components/ui/query-feedback";
 import { useEffect, useState } from "react"
 import {
     Table,
@@ -27,7 +29,6 @@ import {
 import {
     Dialog,
     DialogContent,
-    DialogDescription,
     DialogFooter,
     DialogHeader,
     DialogTitle,
@@ -116,18 +117,19 @@ export default function DictPage() {
     const totalPages = Math.max(1, Math.ceil(pagination.total / pagination.size))
     const pageItems = getPageItems(pagination.page, totalPages)
 
-    useEffect(() => {
+    const configState = useConfigLoader(() => Promise.all([
         getConfigValue('dicts', 'DictScopeEnum').then(options => {
             setScopeOptions(options);
-        });
+        }),
         getConfigValue('dicts', 'DictAppEnum').then(options => {
             setAppOptions(options);
-        });
-    }, []);
+        })
+    ]));
 
     const loadDicts = async (search: { app: string, key: string, page: number, size: number }) => {
         try {
             setLoading(true)
+            setError(null)
             const response = await fetchDictList(search)
             setDicts(response.list)
             setPagination({ page: response.page, size: response.size, total: response.total })
@@ -179,8 +181,7 @@ export default function DictPage() {
             setIsSaving(true)
             await saveDict(activeDict)
             toast({
-                title: "成功",
-                description: "字典项已保存",
+                title: "字典项已保存",
             })
             setIsDialogOpen(false)
             loadDicts({ app, key, page: pagination.page, size: pagination.size }) // Refresh the list
@@ -220,8 +221,7 @@ export default function DictPage() {
         try {
             await updateDictState(id, state)
             toast({
-                title: "成功",
-                description: "状态已更新",
+                title: "状态已更新",
             })
             // Optimistically update the UI
             setDicts((prevDicts) =>
@@ -241,8 +241,7 @@ export default function DictPage() {
         try {
             await deleteDict(dictToDelete.id)
             toast({
-                title: "成功",
-                description: "字典项已删除",
+                title: "字典项已删除",
             })
             setDictToDelete(null)
             loadDicts({ app, key, page: pagination.page, size: pagination.size }) // Refresh the list
@@ -262,6 +261,8 @@ export default function DictPage() {
         }
         return <Badge variant="outline">未知配置</Badge>
     }
+
+  if (configState.loading || configState.error) return <QueryFeedback {...configState} />;
 
     return (
         <div className="min-h-screen bg-surface-muted">
@@ -308,8 +309,8 @@ export default function DictPage() {
                     {loading && (
                         <div className="flex h-56 items-center justify-center text-sm text-content-tertiary">加载中...</div>
                     )}
-                    {error && (
-                        <div className="flex h-56 items-center justify-center text-sm text-destructive">错误: {error}</div>
+                    {!loading && error && (
+                        <QueryFeedback error={error} onRetry={handleSearch} />
                     )}
                     {!loading && !error && (
                         <>
@@ -464,12 +465,9 @@ export default function DictPage() {
             </div>
 
             <Dialog open={isDialogOpen} onOpenChange={handleDialogChange}>
-                <DialogContent className="sm:max-w-[625px]">
+                <DialogContent aria-describedby={undefined} className="sm:max-w-[625px]">
                     <DialogHeader>
                         <DialogTitle>{isEditing ? '编辑配置' : '添加新配置'}</DialogTitle>
-                        <DialogDescription>
-                            {isEditing ? '在这里修改您的字典配置项。' : '在这里添加一个新的字典配置项。'}
-                        </DialogDescription>
                     </DialogHeader>
                     <div className="grid gap-4 py-4">
                         <div className="grid grid-cols-4 items-center gap-4">

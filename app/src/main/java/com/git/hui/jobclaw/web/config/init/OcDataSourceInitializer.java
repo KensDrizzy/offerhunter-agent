@@ -2,7 +2,6 @@ package com.git.hui.jobclaw.web.config.init;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeansException;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.support.BeanDefinitionRegistry;
 import org.springframework.beans.factory.support.BeanDefinitionRegistryPostProcessor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -33,7 +32,6 @@ import java.sql.Statement;
 @ConditionalOnClass(name = "liquibase.Liquibase")
 @Configuration
 public class OcDataSourceInitializer implements BeanDefinitionRegistryPostProcessor, PriorityOrdered, EnvironmentAware {
-    @Value("${jobclaw.database.name}")
     private String database;
 
     private Environment environment;
@@ -51,6 +49,11 @@ public class OcDataSourceInitializer implements BeanDefinitionRegistryPostProces
     @Override
     public void setEnvironment(Environment environment) {
         this.environment = environment;
+        // AIDEV-NOTE: AI-GENERATED 此阶段尚未注入 @Value，必须直接读取环境。
+        this.database = environment.getRequiredProperty("jobclaw.database.name");
+        if (!database.matches("[a-zA-Z0-9_]+")) {
+            throw new IllegalArgumentException("数据库名称只能包含字母、数字和下划线");
+        }
         autoInitDatabase();
     }
 

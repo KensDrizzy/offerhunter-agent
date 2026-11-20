@@ -12,7 +12,7 @@ import java.util.function.Function;
 /**
  * `/match` 命令处理器：支持绑定会话并按参数转发给 JobMatchAgent。
  *
- * // AI-GENERATED AIDEV-NOTE: 绑定人岗匹配会话并将带参命令转发智能体。
+ * // AI-GENERATED AIDEV-NOTE: 绑定岗位匹配度诊断会话并将带参命令转发 Agent。
  */
 @Component
 public class JobMatchCommandHandler implements SystemCommandHandler {
@@ -45,7 +45,7 @@ public class JobMatchCommandHandler implements SystemCommandHandler {
         String args = command.trim().substring("/match".length()).trim();
         if (args.isEmpty()) {
             return process.apply("""
-                    已切换到【人岗匹配与差距诊断助手】。
+                    已切换到【岗位匹配度诊断助手】。
                     你可以直接发送：
                     1. `/match <岗位ID>`（例如 `/match 1024`）结合你的个人画像评估目标岗位；
                     2. 发送岗位编号并粘贴你的简历 Markdown 摘要，获取硬门槛核验、技能缺口与简历改写建议。

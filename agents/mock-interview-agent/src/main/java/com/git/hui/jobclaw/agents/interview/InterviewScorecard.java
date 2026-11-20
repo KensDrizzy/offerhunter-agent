@@ -29,7 +29,7 @@ public record InterviewScorecard(
         sb.append("\n");
         sb.append("- **综合总评**：").append(overallScore).append(" / 100\n");
         sb.append("- **维度得分**：\n");
-        sb.append("  - 技术原理深度：").append(principleScore).append(" / 100\n");
+        sb.append("  - 八股问答深度：").append(principleScore).append(" / 100\n");
         sb.append("  - 项目实战深挖：").append(projectDepthScore).append(" / 100\n");
         sb.append("  - 复杂场景设计：").append(scenarioDesignScore).append(" / 100\n");
         sb.append("  - 逻辑表达条理：").append(communicationScore).append(" / 100\n");

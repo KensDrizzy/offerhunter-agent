@@ -895,7 +895,7 @@ class JobClawOfflineEvalSuiteTest {
         long grantCount = grantRows.stream().filter(r -> "GRANT".equals(r.getPhase())).count();
         assertEquals(1L, grantCount, "(biz_id, phase) 唯一约束必须保证仅落库一条 GRANT 流水");
 
-        // 2. 验证三桶扣减优先级（VIP 日免费 100,000 -> VIP 周期包 2,000,000 -> 加油包 50,000）及多退少补结算与冲正
+        // 2. 验证三桶扣减优先级（VIP 日免费 100,000 -> VIP 周期包 2,000,000 -> 加油包 50,000）及多退少补结算与释放
         jpaQuotaManager.grantAddonTokens("ADDON_88001", payUserId, 50_000L, "评测加油包");
         QuotaManager.QuotaTicket t1 = jpaQuotaManager.reserve(
                 new QuotaManager.QuotaReserveReq("inv_prio_1", String.valueOf(payUserId), "JobMatchAgent", "deepseek#deepseek-chat", 140_000L)
@@ -913,13 +913,13 @@ class JobClawOfflineEvalSuiteTest {
         assertEquals(1_980_000L, settledSnap.vipRemaining(), "超出当日免费部分应从 VIP 周期包扣减 20,000 Token");
         assertEquals(50_000L, settledSnap.addonRemaining(), "VIP 周期包充足时加油包保持不变");
 
-        // 预占后发生异常 -> release 幂等冲正归还全部冻结额度
+        // 预占后发生异常 -> release 幂等释放归还全部冻结额度
         QuotaManager.QuotaTicket t2 = jpaQuotaManager.reserve(
                 new QuotaManager.QuotaReserveReq("inv_err_2", String.valueOf(payUserId), "JobMatchAgent", "deepseek#deepseek-chat", 20_000L)
         );
         assertTrue(t2.allowed());
-        jpaQuotaManager.release("inv_err_2", "模拟下游超时冲正");
-        jpaQuotaManager.release("inv_err_2", "重复冲正幂等校验");
+        jpaQuotaManager.release("inv_err_2", "模拟下游超时释放");
+        jpaQuotaManager.release("inv_err_2", "重复释放幂等校验");
         QuotaManager.QuotaSnapshot releasedSnap = jpaQuotaManager.queryBalance(String.valueOf(payUserId));
         assertEquals(0L, releasedSnap.frozenTokens());
         assertEquals(1_980_000L, releasedSnap.vipRemaining());

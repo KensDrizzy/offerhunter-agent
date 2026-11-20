@@ -32,7 +32,7 @@ public record MatchDiagnosisReport(
 
     public String toMarkdownSummary() {
         StringBuilder sb = new StringBuilder();
-        sb.append("### 人岗匹配诊断报告：")
+        sb.append("### 岗位匹配度诊断报告：")
                 .append(nullToDash(companyName)).append(" - ").append(nullToDash(position))
                 .append("（岗位ID: ").append(ocId).append("）\n");
         sb.append("- **综合匹配得分**：").append(overallScore).append(" / 100\n");

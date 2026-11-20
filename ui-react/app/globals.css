@@ -62,8 +62,12 @@
 /* AI-GENERATED AIDEV-NOTE: 全站共用的视觉语义，状态颜色仅用于反馈。 */
 @layer components {
   .eyebrow { @apply flex items-center gap-2 text-xs font-semibold tracking-widest text-slate-500; }
-  .soft-tag { @apply inline-flex items-center rounded-md bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-600; }
-  .empty-panel { @apply rounded-2xl border border-dashed border-slate-200 bg-white px-6 py-16 text-center text-slate-500; }
+  .soft-tag { @apply inline-flex items-center rounded-md border border-slate-200/70 bg-slate-50/90 px-2 py-0.5 text-[11px] font-medium text-slate-600; }
+  .empty-panel { @apply rounded-2xl border border-dashed border-slate-200 bg-white px-6 py-16 text-center text-slate-500 shadow-[0_1px_2px_rgba(15,23,42,0.03)]; }
+  .balance-wrap {
+    flex-wrap: wrap;
+    flex-wrap: balance;
+  }
   .admin-workspace { @apply bg-[#f7f8fa]; }
   .admin-workspace table thead { @apply bg-slate-50/80; }
   .admin-workspace table th { @apply text-xs font-medium text-slate-500; }
@@ -76,6 +80,23 @@
   .admin-workspace input, .admin-workspace [role="combobox"] { @apply bg-white; }
   .member-workspace { @apply mx-auto max-w-7xl px-4 sm:px-8; }
 }
+
+html {
+  scroll-behavior: smooth;
+}
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+/* AI-GENERATED AIDEV-NOTE: 用户端采用现代清透冷色画布与柔和圆角层级。 */
+.public-site {
+  background-color: #f8fafc;
+  background-image:
+    radial-gradient(ellipse 75% 380px at 50% -90px, rgba(219, 234, 254, 0.6), transparent 72%),
+    radial-gradient(ellipse 45% 260px at 85% 40px, rgba(224, 242, 254, 0.45), transparent 70%);
+}
+.site-footer {
+  background: linear-gradient(180deg, rgba(248, 250, 252, 0.6) 0%, #ffffff 36%);
 }

@@ -56,6 +56,26 @@ class MockInterviewAgentTest {
     }
 
     @Test
+    void shouldKeepTargetJobWhenInterviewContextContainsLineBreaks(@TempDir Path tempDir) {
+        // AIDEV-NOTE: AI-GENERATED 前端文本框允许多行，不能因此丢失目标岗位。
+        MockInterviewStateService stateService = mock(MockInterviewStateService.class);
+        MockInterviewAgent agent = new MockInterviewAgent(
+                null, null, null, null, new FileSystemResource(tempDir.toFile()), List.of(),
+                stateService, mock(MockInterviewTools.class), mock(PlanNotebookTool.class)
+        );
+        UserConversationInfo conv = new UserConversationInfo("vip_multiline", "ws", "u1", false);
+        ChannelReceiveMessage message = new ChannelReceiveMessage();
+        message.setJobClawUserId("vip_multiline");
+        message.setMessage("/interview 3001 Java 并发\nSpring Boot 项目\r\n数据库优化");
+
+        ChannelReceiveMessage prepared = agent.prepareInterviewMessageAndPlan(conv, message);
+
+        verify(stateService).initializeInterviewPlan("vip_multiline", 3001L,
+                "Java 并发\nSpring Boot 项目\r\n数据库优化", null);
+        assertTrue(prepared.getMessage().contains("岗位编号 3001"));
+    }
+
+    @Test
     void shouldInitializeFourStagesAdvanceByDepthAndPersistWeaknessToEpisodicMemory(@TempDir Path tempDir) throws Exception {
         String userId = "vip_user_88";
         Path userDir = tempDir.resolve("users").resolve(userId);
@@ -114,10 +134,10 @@ class MockInterviewAgentTest {
         assertEquals(SubTaskState.TODO, initialPlan.subtasks().get(1).state());
         assertEquals(SubTaskState.TODO, initialPlan.subtasks().get(2).state());
         assertEquals(SubTaskState.TODO, initialPlan.subtasks().get(3).state());
-        assertTrue(initialPlan.subtasks().get(0).description().contains("技术原理"));
+        assertTrue(initialPlan.subtasks().get(0).description().contains("八股问答"));
         assertTrue(initialPlan.subtasks().get(1).description().contains("项目深挖"));
         assertTrue(initialPlan.subtasks().get(2).description().contains("场景设计"));
-        assertTrue(initialPlan.subtasks().get(3).description().contains("综合面评"));
+        assertTrue(initialPlan.subtasks().get(3).description().contains("综合复盘"));
 
         ToolContext toolCtx = new ToolContext(Map.of("jobClawUserId", userId));
 
@@ -150,7 +170,7 @@ class MockInterviewAgentTest {
         assertEquals(SubTaskState.DONE, atStage2.subtasks().get(1).state());
         assertEquals(SubTaskState.IN_PROGRESS, atStage2.subtasks().get(2).state());
 
-        // 5. 回答场景设计 -> 推进至阶段 3（综合面评）IN_PROGRESS
+        // 5. 回答场景设计 -> 推进至阶段 3（综合复盘）IN_PROGRESS
         interviewTools.evaluateAnswerAndAdvance(
                 "针对热点岗位扣减与投递洪峰，采用本地缓存前置限流加分布式幂等令牌，数据库层通过乐观锁兜底防重。",
                 76,

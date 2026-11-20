@@ -6,6 +6,8 @@ import com.git.hui.jobclaw.constants.user.LoginConstants;
 import com.git.hui.jobclaw.core.apis.context.UserBo;
 import com.git.hui.jobclaw.core.apis.context.UserRoleEnum;
 import com.git.hui.jobclaw.core.apis.permission.Permission;
+import com.git.hui.jobclaw.core.bizexception.BizException;
+import com.git.hui.jobclaw.core.bizexception.StatusEnum;
 import com.git.hui.jobclaw.core.utils.SpringUtil;
 import com.git.hui.jobclaw.openapi.model.OpenApiUserDTO;
 import com.git.hui.jobclaw.user.helper.SessionHelper;
@@ -23,6 +25,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -46,6 +49,8 @@ import java.io.IOException;
 @RestController
 @RequestMapping(path = "/api/wx")
 public class WxController {
+    @Value("${jobclaw.runtime.environment:prod}")
+    private String runtimeEnvironment;
     private final LoginService loginService;
     private final UserService userService;
     private final SessionHelper sessionHelper;
@@ -68,8 +73,9 @@ public class WxController {
      */
     @GetMapping(path = "/dev/login")
     public DevLoginVo devLogin(String type, HttpServletResponse response) {
-        if (commonDictService.prodEnv()) {
-            throw new IllegalStateException("生产环境不允许使用本地登录");
+        // AIDEV-NOTE: AI-GENERATED 仅开发构建允许直登，不能依赖可编辑的数据库字典。
+        if (!"dev".equalsIgnoreCase(runtimeEnvironment) || commonDictService.prodEnv()) {
+            throw new BizException(StatusEnum.FORBID_ERROR_MIXED, "当前运行环境不允许使用本地登录");
         }
 
         boolean admin = "admin".equalsIgnoreCase(type);

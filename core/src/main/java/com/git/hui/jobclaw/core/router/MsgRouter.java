@@ -209,7 +209,7 @@ public class MsgRouter {
     }
 
     /**
-     * 路由到指定Agent执行（强制校验RBAC权限，拦截配额耗尽/限流/安全护栏异常）
+     * 路由到指定Agent执行（强制校验RBAC权限，拦截配额耗尽/限流/安全围栏异常）
      */
     public void routeToAgent(String agentId, ChannelReceiveMessage msg, UserConversationInfo conversationInfo) {
         BizAgent agent = agentRegistry.getAgent(agentId).orElseGet(() -> agentRegistry.getDefaultAgent().orElse(null));
@@ -425,7 +425,7 @@ public class MsgRouter {
     public void onImBotConnected(UserConnectedEvent event) {
         // 给用户发送一个欢迎的消息
         String template = """
-                您已经成功联通求职派啦，现在您可以直接通过对话和求职派进行沟通了~
+                已连接求职派。
                 """;
         // 发送一条欢迎语句给连接用户
         channelEventPublisher.publishProactiveMessage("HI_" + System.currentTimeMillis(),

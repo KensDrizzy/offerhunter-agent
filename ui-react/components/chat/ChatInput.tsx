@@ -136,6 +136,7 @@ export function ChatInput({ onSend, disabled, placeholder = "输入消息...", o
         <Button
           onClick={handleSend}
           aria-label="发送消息"
+          title="发送（Enter），换行（Shift+Enter）"
           disabled={disabled || sending || (!message.trim() && files.length === 0)}
           className="h-8 w-8 shrink-0 bg-blue-600 hover:bg-blue-700"
           size="icon"

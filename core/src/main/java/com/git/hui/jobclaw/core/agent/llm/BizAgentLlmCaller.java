@@ -48,7 +48,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
- * 业务 Agent LLM 调用封装：集成会话记忆、双层安全护栏、上下文预算裁剪、动态工具裁剪与 ReAct 循环。
+ * 业务 Agent LLM 调用封装：集成会话记忆、双层安全围栏、Context Engineering、动态工具裁剪与 Agent Loop。
  *
  * @author YiHui
  * @date 2026/4/20
