@@ -4,12 +4,14 @@ import { OPEN_JOB_ASSISTANT_EVENT, type AssistantTask } from "@/lib/chat-events"
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { careerError } from "@/lib/career";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Maximize, Minimize, Minus, Scaling, Shrink, X } from "lucide-react";
 import { useLoginUser } from "@/hooks/useLoginUser";
 import { useLoginModal } from "@/hooks/useLoginModal";
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { ChatMessageList } from "./ChatMessageList";
 import { ChatInput } from "./ChatInput";
+import styles from "./ChatDialog.module.css";
 
 const QUICK_AGENTS = [
   { id: "default", label: "通用问答", icon: "💬", adminOnly: false },
@@ -32,6 +34,10 @@ export function ChatDialog({ onClose, task, onTaskHandled }: ChatDialogProps) {
   const { connected, connectionState, currentAgent, waiting, messages, connect, disconnect, sendMessage, clearMessages } =
     useWebSocket(userInfo?.userId);
   const [minimized, setMinimized] = useState<boolean>(false);
+  const [expanded, setExpanded] = useState<boolean>(false);
+  const [fullscreen, setFullscreen] = useState<boolean>(false);
+  const panelRef = useRef<HTMLDialogElement>(null);
+  const restoreRef = useRef<HTMLButtonElement>(null);
   const [taskContext, setTaskContext] = useState<string>("");
   const [taskError, setTaskError] = useState<string | null>(null);
   useEffect(() => { setTaskContext(""); setTaskError(null); setMinimized(false); }, [task]);
@@ -41,6 +47,26 @@ export function ChatDialog({ onClose, task, onTaskHandled }: ChatDialogProps) {
     window.addEventListener(OPEN_JOB_ASSISTANT_EVENT, restore);
     return () => window.removeEventListener(OPEN_JOB_ASSISTANT_EVENT, restore);
   }, []);
+
+  // AIDEV-NOTE: AI-GENERATED 复用同一对话节点，保留草稿、附件和流式回复。
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+    if (minimized) {
+      panel.close();
+      restoreRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    const focused = document.activeElement;
+    if (panel.open && panel.matches(":modal") !== fullscreen) panel.close();
+    if (!panel.open) {
+      if (fullscreen) panel.showModal();
+      else panel.show();
+      if (focused instanceof HTMLElement && panel.contains(focused)) {
+        focused.focus({ preventScroll: true });
+      }
+    }
+  }, [fullscreen, minimized]);
 
   useEffect(() => {
     if (userInfo) {
@@ -92,44 +118,55 @@ export function ChatDialog({ onClose, task, onTaskHandled }: ChatDialogProps) {
     reconnecting: "连接已断开，正在重连…", "auth-error": "登录已失效，请重新登录",
   } as const)[connectionState];
 
-  if (minimized) {
-    return (
+  const sizeLabel = expanded ? "缩小窗口" : "放大窗口";
+  const fullscreenLabel = fullscreen ? "退出全屏" : "全屏";
+  return (
+    <>
+    {minimized && (
       <div className="fixed bottom-24 right-6 z-50">
         <button
+          ref={restoreRef}
+          aria-label="还原求职派助手"
           onClick={() => setMinimized(false)}
           className="bg-white rounded-lg shadow-lg border px-4 py-2 text-sm font-medium hover:bg-gray-50"
         >
           💬 求职派助手
         </button>
       </div>
-    );
-  }
-
-  return (
-    <div className="fixed bottom-24 right-4 sm:right-6 z-50 w-[460px] max-w-[calc(100vw-2rem)] h-[600px] max-h-[calc(100dvh-8rem)] bg-white rounded-2xl shadow-2xl shadow-slate-900/15 border border-slate-200 flex flex-col overflow-hidden">
+    )}
+    <dialog ref={panelRef} aria-label="求职派助手" data-expanded={expanded}
+      onCancel={event => { event.preventDefault(); setFullscreen(false); }}
+      className={styles.panel}>
       {/* Header */}
-      <div className="bg-slate-900 text-white px-4 py-4 flex items-center justify-between">
+      <div className="flex shrink-0 items-center justify-between gap-2 bg-slate-900 px-3 py-2 text-white sm:px-4">
         <div className="flex items-center gap-2 min-w-0">
           <div className={`w-2 h-2 rounded-full shrink-0 ${connected ? "bg-emerald-400" : "bg-amber-300"}`} />
-          <span className="font-medium truncate">求职派助手</span>
-          <span className="text-xs opacity-75 bg-white/15 px-1.5 py-0.5 rounded shrink-0">
+          <span className="shrink-0 font-medium">求职派助手</span>
+          <span className="truncate rounded bg-white/15 px-1.5 py-0.5 text-xs" title={agentLabel}>
             {agentLabel}
           </span>
         </div>
-        <div className="flex items-center gap-1 shrink-0">
-          <button aria-label="最小化聊天" onClick={() => setMinimized(true)} className="hover:bg-white/10 rounded p-1 text-sm">
-            ─
+        <div className={styles.controls}>
+          <button aria-label="最小化聊天" title="最小化聊天" onClick={() => setMinimized(true)}>
+            <Minus />
           </button>
-          <button aria-label="关闭聊天" onClick={onClose} className="hover:bg-white/10 rounded p-1 text-sm">
-            ✕
+          {!fullscreen && <button className={styles.resize} aria-label={sizeLabel} title={sizeLabel} onClick={() => setExpanded(!expanded)}>
+            {expanded ? <Shrink /> : <Scaling />}
+          </button>}
+          <button aria-label={fullscreenLabel} title={fullscreen ? "退出全屏（Esc）" : "全屏"} onClick={() => setFullscreen(!fullscreen)}>
+            {fullscreen ? <Minimize /> : <Maximize />}
+          </button>
+          <button aria-label="关闭聊天" title="关闭聊天" onClick={onClose}>
+            <X />
           </button>
         </div>
       </div>
 
+      <div className={styles.body}>
       <div role="status" className="px-4 py-2 text-xs text-slate-600 bg-slate-50 flex items-center justify-between gap-2">
         <span>{statusLabel}</span>
         {(!userInfo || connectionState === "auth-error") && (
-          <button onClick={() => setLoginOpen(true)} className="text-blue-600 font-medium">登录</button>
+          <button onClick={() => { setFullscreen(false); setLoginOpen(true); }} className="text-blue-600 font-medium">登录</button>
         )}
       </div>
 
@@ -147,7 +184,7 @@ export function ChatDialog({ onClose, task, onTaskHandled }: ChatDialogProps) {
       {taskError && <p role="alert" className="px-4 py-2 text-xs text-red-600">{taskError}</p>}
 
       {/* Messages */}
-      <div className="flex-1 overflow-hidden">
+      <div className="min-h-0 flex-1 overflow-hidden">
         <ChatMessageList messages={messages} />
       </div>
       {waiting && <p role="status" className="px-4 py-2 text-xs text-slate-500">处理中…</p>}
@@ -179,6 +216,8 @@ export function ChatDialog({ onClose, task, onTaskHandled }: ChatDialogProps) {
         placeholder={!userInfo ? "登录后发送消息" : connected ? "输入消息…" : "连接恢复后即可发送消息"}
         onClear={clearMessages}
       />
-    </div>
+      </div>
+    </dialog>
+    </>
   );
 }

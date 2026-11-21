@@ -247,6 +247,7 @@ public class JpaQuotaManager implements QuotaManager {
         long dailyRem = Math.max(0L, account.getDailyFreeTokens() - dailyUsed);
         return new QuotaSnapshot(
                 account.getTierCode(),
+                account.getDailyFreeTokens(),
                 dailyRem,
                 account.getVipPackageTokens(),
                 account.getAddonTokens(),

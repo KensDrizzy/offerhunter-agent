@@ -63,7 +63,7 @@ export default function UserPage() {
   const { toast } = useToast();
   const [userInfo, setUserInfo] = useState<any>(null);
   const searchParams = useSearchParams();
-  const [activeMenu, setActiveMenu] = useState<string>(searchParams.get("tab") === "vip" ? "vip" : "fav");
+  const [activeMenu, setActiveMenu] = useState<string>(() => MENU.find(item => item.key === searchParams.get("tab"))?.key ?? "fav");
   const [form, setForm] = useState<UserSaveReq>(newUserInitValue);
   const [intro, setIntro] = useState<any>({});
   // 推荐职位相关

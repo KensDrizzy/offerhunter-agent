@@ -55,10 +55,10 @@ export function LoginUserProvider({ children }: { children: React.ReactNode }) {
     const [userInfo, setUserInfo] = useState<LoginUserInfo | null>(null);
 
     useEffect(() => {
-        const fetchUserDetail = async () => {
+        const fetchUserDetail = async (sessionToken: string) => {
             try {
                 const data = await getUserDetail();
-                if (data) {
+                if (data && localStorage.getItem('oc-token') === sessionToken) {
                     const updatedInfo = {
                         userId: data.userId,
                         role: data.role,
@@ -82,15 +82,9 @@ export function LoginUserProvider({ children }: { children: React.ReactNode }) {
             if (localUser && token && isJwtValid(token)) {
                 try {
                     const userInfo = JSON.parse(localUser);
-                    // Check if user info is older than 5 minutes (300000 ms)
-                    const isExpired = userInfo.timestamp && (Date.now() - userInfo.timestamp > 300000);
-                      
                     setUserInfo(userInfo);
-                      
-                    // If user info is expired, fetch fresh data
-                    if (isExpired) {
-                        fetchUserDetail();
-                    }
+                    // AIDEV-NOTE: AI-GENERATED 恢复登录后核实最新角色，及时显示 VIP 入口。
+                    void fetchUserDetail(token);
                     return;
                 } catch { }
             } else {
@@ -113,6 +107,7 @@ export function LoginUserProvider({ children }: { children: React.ReactNode }) {
                 if (typeof window !== 'undefined') {
                     localStorage.setItem('oc-user', JSON.stringify(info));
                     localStorage.setItem('oc-token', cookieToken);
+                    void fetchUserDetail(cookieToken);
                 }
             }
         }

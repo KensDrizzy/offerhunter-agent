@@ -175,6 +175,7 @@ public class InMemoryQuotaManager implements QuotaManager {
             long dailyRemaining = Math.max(0L, account.dailyFreeTokens - account.dailyUsedTokens);
             return new QuotaSnapshot(
                     account.tierCode,
+                    account.dailyFreeTokens,
                     dailyRemaining,
                     account.vipPackageTokens,
                     account.addonTokens,

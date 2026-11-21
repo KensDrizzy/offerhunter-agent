@@ -25,6 +25,35 @@ export async function getJobApplications(): Promise<JobApplication[]> {
   return careerData(await api.get("/api/user/applications"));
 }
 
+interface TokenBalance {
+  dailyFreeTokens: number;
+  dailyRemaining: number;
+  vipRemaining: number;
+  addonRemaining: number;
+  frozenTokens: number;
+}
+
+interface QuotaEntry {
+  id: number;
+  bizId: string;
+  phase: string;
+  status: string;
+  reservedTokens: number;
+  actualTokens: number;
+  createTime: string;
+}
+
+export async function getPersonalQuota() {
+  const [balance, ledger] = await Promise.all([
+    api.get("/api/user/quota/balance"),
+    api.get("/api/user/quota/ledger", { params: { page: 1, size: 4 } }),
+  ]);
+  return {
+    balance: careerData<TokenBalance>(balance),
+    entries: careerData<{ list: QuotaEntry[] }>(ledger).list,
+  };
+}
+
 export async function saveJobApplication(ocId: number): Promise<JobApplication> {
   // 保留已存在记录的阶段和备注，避免重复收藏将已投递状态重置。
   const existing = (await getJobApplications()).find(item => item.ocId === ocId);

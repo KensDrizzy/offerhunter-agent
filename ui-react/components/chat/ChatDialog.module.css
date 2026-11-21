@@ -1,0 +1,73 @@
+.panel {
+  position: fixed;
+  inset: auto 1rem 6rem auto;
+  z-index: 50;
+  width: 460px;
+  height: 600px;
+  max-width: calc(100% - 2rem);
+  max-height: calc(100dvh - 7rem);
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  color: inherit;
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 1rem;
+  box-shadow: 0 18px 56px rgb(15 23 42 / 18%);
+}
+
+.panel[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+@media (min-width: 640px) {
+  .panel { right: 1.5rem; }
+  .panel[data-expanded="true"] {
+    width: 860px;
+    height: 840px;
+    max-width: calc(100% - 3rem);
+  }
+}
+
+.panel:modal {
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+:global(html):has(.panel:modal) { overflow: hidden; }
+
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-self: center;
+  width: 100%;
+  max-width: 64rem;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.controls { display: flex; flex-shrink: 0; gap: 2px; }
+.controls button {
+  display: grid;
+  width: 2.25rem;
+  height: 2.25rem;
+  place-items: center;
+  border-radius: .5rem;
+}
+.controls button:hover { background: rgb(255 255 255 / 15%); }
+.controls button:focus-visible { outline: 2px solid #93c5fd; outline-offset: -2px; }
+.controls svg { width: 1rem; height: 1rem; }
+
+@media (max-width: 639px) {
+  .controls .resize { display: none; }
+}

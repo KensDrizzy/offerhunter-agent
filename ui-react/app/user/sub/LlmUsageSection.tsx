@@ -2,6 +2,7 @@
 import { QueryFeedback } from "@/components/ui/query-feedback";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { TokenQuotaSection } from "./TokenQuotaSection";
 import { useEffect, useState } from "react";
 import { fetchLlmCalls, fetchLlmOverview, fetchLlmCallDetail, LlmCall, LlmCallDetail, LlmOverview } from "@/lib/api";
 
@@ -37,6 +38,7 @@ export default function LlmUsageSection() {
   const available = !loading && !error && overview;
 
   return <div className="space-y-6"><h2 className="text-xl font-bold">模型用量</h2>
+    <TokenQuotaSection />
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
       <Stat label="调用次数" value={available ? overview.calls : "—"} />
       <Stat label="成功率" value={available && overview.calls ? `${overview.successRate.toFixed(1)}%` : "—"} />

@@ -24,6 +24,7 @@ public interface QuotaManager {
 
     record QuotaSnapshot(
             String tierCode,
+            long dailyFreeTokens,
             long dailyRemaining,
             long vipRemaining,
             long addonRemaining,
